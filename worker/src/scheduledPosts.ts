@@ -20,7 +20,9 @@ import { FirestoreRest, TokenSource } from './firestoreRest';
 import { firestoreConfig, fixedToken, decodePayload, sealingSecret } from './agentTasks';
 import type { ScheduleEnv, ScheduleKv } from './schedules';
 import { seal, open } from './taskCrypto';
+import { writeNeonFeed, type NeonFeedEnv } from './neonFeed';
 
+type FeedScheduleEnv = ScheduleEnv & NeonFeedEnv;
 type Json = (body: unknown, status: number) => Response;
 
 /** Posts published per tick at most: each costs four outgoing requests of a capped budget. */
@@ -68,7 +70,7 @@ export const handleUnschedulePost = async (request: Request, env: ScheduleEnv, u
 const QUEUE_ONLY = new Set(['publishAt', 'createdAt']);
 
 /** Publishes the posts due at `at`. Returns how many went out. */
-export const runDueScheduledPosts = async (env: ScheduleEnv, at: number): Promise<number> => {
+export const runDueScheduledPosts = async (env: FeedScheduleEnv, at: number): Promise<number> => {
     if (!env.CONNECTOR_TOKENS || !sealingSecret(env)) return 0;
     const kv = env.CONNECTOR_TOKENS as ScheduleKv;
     let published = 0;
@@ -88,7 +90,7 @@ export const runDueScheduledPosts = async (env: ScheduleEnv, at: number): Promis
     return published;
 };
 
-const publishOne = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number): Promise<boolean> => {
+const publishOne = async (env: FeedScheduleEnv, kv: ScheduleKv, key: string, at: number): Promise<boolean> => {
     const raw = await kv.get(key);
     if (!raw) return false;
     const queued = JSON.parse(raw) as QueuedPost;
@@ -103,9 +105,18 @@ const publishOne = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: num
         return false;
     }
 
-    // Removed from the queue first: a retried tick must not publish twice.
-    await kv.delete(key);
     const post = Object.fromEntries(Object.entries(doc.data).filter(([field]) => !QUEUE_ONLY.has(field)));
+    if (env.NEON_FEED_DATABASE_URL) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+        const id = 'scheduled-' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        await writeNeonFeed(env, queued.uid, 'createPost', id, null, { ...post, authorId: queued.uid });
+        await rest.delete(path);
+        await kv.delete(key);
+        return true;
+    }
+
+    // Removed from the Firestore queue first to avoid publishing twice on its legacy path.
+    await kv.delete(key);
     await rest.create('posts', { ...post, authorId: queued.uid, timestamp: Date.now(), likes: 0, likedBy: [] });
     await rest.delete(path).catch(() => { });
     return true;
