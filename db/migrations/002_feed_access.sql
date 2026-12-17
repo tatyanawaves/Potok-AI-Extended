@@ -2,10 +2,18 @@ BEGIN;
 
 -- The server must pass the UID from a verified Firebase ID token.
 -- Grant EXECUTE to a dedicated server role. Never grant table access to that role.
-CREATE FUNCTION app.read_feed(post_id text DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION app.read_feed(post_id text DEFAULT NULL, author_id text DEFAULT NULL, author_name text DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
 AS $$
-    SELECT CASE WHEN post_id IS NULL THEN (
+    SELECT CASE WHEN author_id IS NOT NULL OR author_name IS NOT NULL THEN (
+        SELECT COALESCE(jsonb_agg(data || jsonb_build_object('id', id)
+            ORDER BY timestamp_ms DESC, id DESC), '[]'::jsonb)
+        FROM (SELECT p.* FROM app.posts p
+              WHERE p.author_uid = author_id OR (author_name IS NOT NULL
+                  AND p.data ->> 'authorName' = author_name
+                  AND NOT EXISTS (SELECT 1 FROM app.posts owned WHERE owned.author_uid = author_id))
+              ORDER BY timestamp_ms DESC, id DESC LIMIT 100) AS latest
+    ) WHEN post_id IS NULL THEN (
         SELECT COALESCE(jsonb_agg(data || jsonb_build_object('id', id)
             ORDER BY timestamp_ms DESC, id DESC), '[]'::jsonb)
         FROM (SELECT * FROM app.posts ORDER BY timestamp_ms DESC, id DESC LIMIT 200) AS latest
@@ -13,7 +21,7 @@ AS $$
         SELECT COALESCE(jsonb_agg(data || jsonb_build_object('id', id)
             ORDER BY timestamp_ms, id), '[]'::jsonb)
         FROM (SELECT c.* FROM app.post_comments c WHERE c.post_id = read_feed.post_id
-              ORDER BY timestamp_ms DESC, id DESC LIMIT 200) AS latest
+              ORDER BY timestamp_ms DESC, id DESC LIMIT 500) AS latest
     ) END;
 $$;
 
@@ -83,7 +91,7 @@ BEGIN
             'likes', 0, 'likedBy', '[]'::jsonb));
         INSERT INTO app.post_comments (post_id, id, data) VALUES (current_post.id, new_id, saved);
         RETURN saved || jsonb_build_object('id', new_id);
-      WHEN 'deleteComment', 'setCommentLike' THEN
+      WHEN 'deleteComment', 'setCommentLike', 'toggleCommentLike' THEN
         SELECT c.* INTO current_comment FROM app.post_comments c
         WHERE c.post_id = current_post.id AND c.id = comment_id FOR UPDATE;
         IF NOT FOUND THEN
@@ -97,16 +105,19 @@ BEGIN
             RETURN jsonb_build_object('id', current_comment.id);
         END IF;
         saved := current_comment.data;
-      WHEN 'setPostLike' THEN
+      WHEN 'setPostLike', 'togglePostLike' THEN
         saved := current_post.data;
       ELSE
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Unknown feed operation';
     END CASE;
 
+    liked_by := COALESCE(saved -> 'likedBy', '[]'::jsonb);
+    IF operation IN ('togglePostLike', 'toggleCommentLike') THEN
+        payload := jsonb_build_object('liked', NOT (liked_by ? uid));
+    END IF;
     IF jsonb_typeof(payload -> 'liked') IS DISTINCT FROM 'boolean' THEN
         RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Expected liked boolean';
     END IF;
-    liked_by := COALESCE(saved -> 'likedBy', '[]'::jsonb);
     changed := CASE WHEN payload -> 'liked' = 'true'::jsonb THEN
         CASE WHEN liked_by ? uid THEN liked_by ELSE liked_by || to_jsonb(uid) END
         ELSE liked_by - uid END;
@@ -114,7 +125,7 @@ BEGIN
         'likes', GREATEST(0, COALESCE((saved ->> 'likes')::int, 0)
             + jsonb_array_length(changed) - jsonb_array_length(liked_by)),
         'likedBy', changed);
-    IF operation = 'setCommentLike' THEN
+    IF operation IN ('setCommentLike', 'toggleCommentLike') THEN
         UPDATE app.post_comments c SET data = saved WHERE c.post_id = current_post.id AND c.id = current_comment.id;
     ELSE
         UPDATE app.posts p SET data = saved WHERE p.id = current_post.id;
@@ -123,5 +134,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION app.read_feed(text), app.write_feed(text,text,text,text,jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.read_feed(text,text,text), app.write_feed(text,text,text,text,jsonb) FROM PUBLIC;
 COMMIT;
