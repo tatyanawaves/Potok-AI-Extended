@@ -29,6 +29,7 @@ import { handleBotReply, handleBotReplyStatus, type ReplyEnv } from './botReplie
 import { handleScheduleSave, handleScheduleDelete, runDueSchedules } from './schedules';
 import { handleSchedulePost, handleUnschedulePost, runDueScheduledPosts } from './scheduledPosts';
 import { botKey } from './botKey';
+import { handleNeonFeed, type NeonFeedEnv } from './neonFeed';
 import {
     MAX_FILE_BYTES, keyFor, boardKeyFor, feedKeyFor, feedOwnerOfKey, putFile,
     mayAccessConversation, conversationOfKey, boardOfKey, isBoardMember
@@ -62,7 +63,7 @@ interface AttachmentBucket {
     delete(key: string): Promise<void>;
 }
 
-export interface Env extends TaskEnv, ReplyEnv, OAuthEnv {
+export interface Env extends TaskEnv, ReplyEnv, OAuthEnv, NeonFeedEnv {
     /** Cloudflare Browser Rendering, for the cloud browser tool. */
     BROWSER?: unknown;
     FIREBASE_PROJECT_ID: string;
@@ -715,6 +716,9 @@ const worker = {
         }
 
         try {
+            if (url.pathname === '/feed') {
+                return await handleNeonFeed(request, env, uid, (body, status) => json(body, status, cors));
+            }
             if (url.pathname === '/pd/connect-token') {
                 return await handleConnectToken(request, env, uid, cors);
             }
