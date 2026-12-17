@@ -5,8 +5,8 @@ export interface NeonFeedEnv {
 }
 
 type JsonReply = (body: unknown, status: number) => Response;
-type FeedAction = 'createPost' | 'deletePost' | 'setPostLike' | 'addComment' | 'deleteComment' | 'setCommentLike';
-const ACTIONS = new Set<string>(['createPost', 'deletePost', 'setPostLike', 'addComment', 'deleteComment', 'setCommentLike']);
+type FeedAction = 'createPost' | 'deletePost' | 'setPostLike' | 'addComment' | 'deleteComment' | 'setCommentLike' | 'togglePostLike' | 'toggleCommentLike';
+const ACTIONS = new Set<string>(['createPost', 'deletePost', 'setPostLike', 'addComment', 'deleteComment', 'setCommentLike', 'togglePostLike', 'toggleCommentLike']);
 
 class FeedQueryError extends Error {
     constructor(readonly code: string) {
@@ -52,7 +52,7 @@ const isDocumentId = (value: unknown): value is string =>
 export async function handleNeonFeed(request: Request, env: NeonFeedEnv, uid: string, reply: JsonReply): Promise<Response> {
     if (!env.NEON_FEED_DATABASE_URL) return reply({ error: 'PostgreSQL feed disabled' }, 503);
     const body = await request.json().catch(() => null) as {
-        action?: string; postId?: unknown; commentId?: unknown; payload?: unknown;
+        action?: string; postId?: unknown; commentId?: unknown; payload?: unknown; authorId?: unknown; authorName?: unknown;
     } | null;
     if (!body || typeof body.action !== 'string') return reply({ error: 'Expected feed action' }, 400);
 
@@ -64,9 +64,13 @@ export async function handleNeonFeed(request: Request, env: NeonFeedEnv, uid: st
     const comment = isDocumentId(commentId) ? commentId : null;
 
     try {
-        if (action === 'read') return reply({ data: await queryFeed(env, 'SELECT app.read_feed($1)', [post]) }, 200);
+        if (action === 'read') {
+            const authorId = isDocumentId(body.authorId) ? body.authorId : null;
+            const authorName = typeof body.authorName === 'string' && body.authorName.length <= 200 ? body.authorName : null;
+            return reply({ data: await queryFeed(env, 'SELECT app.read_feed($1, $2, $3)', [post, authorId, authorName]) }, 200);
+        }
         if (!ACTIONS.has(action) || (action !== 'createPost' && !post) ||
-            ((action === 'deleteComment' || action === 'setCommentLike') && !comment) ||
+            ((action === 'deleteComment' || action === 'setCommentLike' || action === 'toggleCommentLike') && !comment) ||
             !payload || typeof payload !== 'object' || Array.isArray(payload)) {
             return reply({ error: 'Invalid feed operation' }, 400);
         }
