@@ -177,9 +177,46 @@ export const addSystemLog = async (message: string, type: 'info' | 'warning' | '
     });
 };
 
+// Testing the PostgreSQL feed requires the matching Worker configuration.
+const neonFeedEnabled = import.meta.env.VITE_NEON_FEED === 'true';
+const neonFeedWorker = (import.meta.env.VITE_TASKS_WORKER_URL || import.meta.env.VITE_PIPEDREAM_WORKER_URL || '').replace(/\/$/, '');
+
+async function callNeonFeed<T>(action: string, options: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+    const caller = auth.currentUser;
+    if (!caller || !neonFeedWorker) throw new Error('PostgreSQL feed requires an authenticated Worker connection');
+    const token = await caller.getIdToken();
+    const response = await fetch(neonFeedWorker + '/feed', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...options, action }),
+        signal
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'PostgreSQL feed unavailable');
+    return result.data as T;
+}
+
+function watchNeonFeed<T>(options: Record<string, unknown>, callback: (items: T[]) => void): () => void {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+        try {
+            const items = await callNeonFeed<T[]>('read', options, controller.signal);
+            if (!controller.signal.aborted) callback(items);
+        } catch (error) {
+            if (!controller.signal.aborted) console.error('[Neon] Feed refresh failed', error);
+        } finally {
+            if (!controller.signal.aborted) timer = setTimeout(refresh, 4000);
+        }
+    };
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+}
+
 // Helpers for Social Features
 
 export const subscribeToGlobalThoughtFeed = (callback: (posts: any[]) => void) => {
+    if (neonFeedEnabled) return watchNeonFeed({}, callback);
     console.log("[Firebase] Subscribing to global feed (limit: 200)...");
     const q = query(postsRef, orderBy('timestamp', 'desc'), limit(200));
 
@@ -193,6 +230,11 @@ export const subscribeToGlobalThoughtFeed = (callback: (posts: any[]) => void) =
 };
 
 export const createPost = async (postData: any) => {
+    if (neonFeedEnabled) {
+        const created = await callNeonFeed<{ id: string }>('createPost', { payload: postData });
+        updateGlobalStats({ totalThoughts: 1 }).catch(error => console.error('Failed to update stats:', error));
+        return created;
+    }
     if (!postData.authorId) {
         console.warn("[Firebase] Warning: Creating post without authorId! This post will not be deletable.", postData);
         // Try to patch it if user is logged in
@@ -293,6 +335,7 @@ const COMMENT_WINDOW = 500;
 
 /** A post's comments, oldest first, kept up to date. */
 export const subscribeToComments = (postId: string, callback: (comments: Comment[]) => void) => {
+    if (neonFeedEnabled) return watchNeonFeed({ postId }, callback);
     // Newest first, then flipped, so a post past the window shows its latest
     // comments rather than its first ones.
     const q = query(commentsRefFor(postId), orderBy('timestamp', 'desc'), limit(COMMENT_WINDOW));
@@ -318,6 +361,7 @@ export const addComment = async (postId: string, comment: NewComment): Promise<C
     if (!uid) throw new Error("Нужно войти в систему, чтобы комментировать");
 
     const data = newCommentData(uid, comment);
+    if (neonFeedEnabled) return callNeonFeed<Comment>('addComment', { postId, payload: data });
 
     try {
         const ref = await addDoc(commentsRefFor(postId), data);
@@ -333,6 +377,7 @@ export const addComment = async (postId: string, comment: NewComment): Promise<C
  * Replies to it stay, and are shown at the top level.
  */
 export const deleteComment = async (postId: string, commentId: string) => {
+    if (neonFeedEnabled) { await callNeonFeed('deleteComment', { postId, commentId }); return; }
     try {
         await deleteDoc(doc(commentsRefFor(postId), commentId));
     } catch (error) {
@@ -346,6 +391,7 @@ export const deleteComment = async (postId: string, commentId: string) => {
  * and the count by one may change; the rules refuse anything else.
  */
 export const toggleCommentLike = async (postId: string, commentId: string, userId: string) => {
+    if (neonFeedEnabled) { await callNeonFeed('toggleCommentLike', { postId, commentId }); return; }
     const commentRef = doc(commentsRefFor(postId), commentId);
 
     try {
@@ -365,6 +411,7 @@ export const toggleCommentLike = async (postId: string, commentId: string, userI
 };
 
 export const toggleLike = async (postId: string, userId: string) => {
+    if (neonFeedEnabled) { await callNeonFeed('togglePostLike', { postId }); return; }
     console.log(`[Firebase] Toggling like for post: ${postId} by user: ${userId}`);
     const postRef = doc(db, 'posts', postId);
     
@@ -392,6 +439,7 @@ export const toggleLike = async (postId: string, userId: string) => {
 };
 
 export const deletePost = async (postId: string) => {
+    if (neonFeedEnabled) { await callNeonFeed('deletePost', { postId }); return; }
     console.log(`[Firebase] Attempting to delete post: ${postId}`);
     const postRef = doc(db, 'posts', postId);
     
@@ -425,6 +473,7 @@ export const deletePost = async (postId: string) => {
 };
 
 export const getUserPosts = async (userId: string, agentName?: string) => {
+    if (neonFeedEnabled) return userId || agentName ? callNeonFeed<any[]>('read', { authorId: userId || null, authorName: agentName }) : [];
     console.log(`[Firebase] Fetching posts for: ID='${userId}', Name='${agentName}'`);
     let posts: any[] = [];
 
