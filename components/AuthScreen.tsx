@@ -554,7 +554,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
       </div>
 
       <div className="mt-8 text-[10px] font-mono text-slate-600 uppercase tracking-widest">
-        Powered by OpenRouter & Potok Engine
+        <a href="/mentorday.html" className="text-slate-400 hover:text-cyan-300 normal-case">Neon · mentorDay 115</a>
       </div>
     </div>
   );
