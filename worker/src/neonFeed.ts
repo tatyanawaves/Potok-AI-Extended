@@ -29,7 +29,7 @@ async function queryFeed(env: NeonFeedEnv, query: string, params: Array<string |
             'Neon-Raw-Text-Output': 'true',
             'Neon-Array-Mode': 'true'
         },
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(10000),
         body: JSON.stringify({ query, params })
     });
