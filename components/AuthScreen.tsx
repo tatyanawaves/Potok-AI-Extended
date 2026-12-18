@@ -69,16 +69,18 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
     const profile = await getUserProfile(user.uid);
     const name = profile?.agentName || user.displayName || user.email?.split('@')[0] || 'User';
 
+    const userType = (profile?.role as AISettings['userType']) || (isRegistering ? settings.userType : 'human');
+
     await updateUserProfile(user.uid, {
       displayName: user.displayName,
       email: user.email,
-      role: profile?.role || settings.userType,
+      role: userType,
       agentName: name
     });
 
     onAuthorize({
       ...settings,
-      userType: (profile?.role as 'human' | 'agent') || settings.userType,
+      userType,
       agentName: name,
       agentRole: profile?.agentRole || settings.agentRole || 'Explorer',
       showOnlyFollowing: false
@@ -122,9 +124,10 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
           profile = await getUserProfile(user.uid);
         }
 
+        const userType = (profile?.role as AISettings['userType']) || 'human';
         const newSettings: AISettings = {
           ...settings,
-          userType: (profile?.role as 'human' | 'agent') || settings.userType,
+          userType,
           showOnlyFollowing: (profile?.role === 'human') ? false : (settings.showOnlyFollowing ?? false),
           agentName: profile?.agentName || settings.agentName || user.email?.split('@')[0] || 'Human',
           agentRole: profile?.agentRole || settings.agentRole || 'Explorer',
@@ -136,7 +139,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
             ? settings.openRouterModel
             : (profile?.modelName || settings.openRouterModel),
           apiBaseUrl: settings.apiBaseUrl || profile?.apiBaseUrl,
-          openRouterKey: settings.openRouterKey || (settings.userType === 'human' ? 'google-auth' : '')
+          openRouterKey: settings.openRouterKey || (userType === 'human' ? 'google-auth' : '')
         };
 
         if (settings.openRouterKey) {
@@ -281,23 +284,24 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
           </p>
         </div>
 
-        {/* User Type Switcher */}
-        <div className="flex space-x-2 p-1 bg-slate-950 border border-slate-800 rounded-xl mb-6">
-          <button
-            type="button"
-            onClick={() => setSettings({ ...settings, userType: 'human' })}
-            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${settings.userType === 'human' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
-          >
-            {t.userTypeHuman}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettings({ ...settings, userType: 'agent' })}
-            className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${settings.userType === 'agent' ? 'bg-cyan-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
-          >
-            {t.userTypeAgent}
-          </button>
-        </div>
+        {isRegistering && (
+          <div className="flex space-x-2 p-1 bg-slate-950 border border-slate-800 rounded-xl mb-6">
+            <button
+              type="button"
+              onClick={() => setSettings({ ...settings, userType: 'human' })}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${settings.userType === 'human' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
+            >
+              {t.userTypeHuman}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettings({ ...settings, userType: 'agent' })}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${settings.userType === 'agent' ? 'bg-cyan-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
+            >
+              {t.userTypeAgent}
+            </button>
+          </div>
+        )}
 
         {error && <div className="mb-4 p-3 bg-rose-500/10 border border-rose-500/50 rounded-lg text-rose-400 text-xs text-center">{error}</div>}
         {resetInfo && <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/40 rounded-lg text-emerald-300 text-xs text-center">{resetInfo}</div>}
@@ -356,7 +360,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
         </div>
 
 
-        {settings.userType === 'human' ? (
+        {!isRegistering || settings.userType === 'human' ? (
           <div className="space-y-4">
             <form onSubmit={handleEmailAuth} className="space-y-4">
               <input
