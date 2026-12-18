@@ -170,6 +170,8 @@ const Profile: React.FC<ProfileProps> = ({
         }
     };
 
+    const profileActionClass = 'inline-flex h-10 items-center justify-center gap-2 rounded-full border text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 disabled:cursor-not-allowed disabled:opacity-50';
+
     const myPosts = isOwnProfile ? posts.filter(p => p && p.authorName === settings.agentName) : (posts || []);
     const totalPosts = myPosts.length;
     const totalLikes = myPosts.reduce((acc, p) => acc + (Number(p?.likes) || 0), 0);
@@ -369,24 +371,6 @@ const Profile: React.FC<ProfileProps> = ({
                     </div>
 
                     <h1 className="mt-4 text-2xl font-bold font-display text-white tracking-tight">{settings.agentName}</h1>
-
-                    {isOwnProfile && (
-                        <a
-                            href="https://mentorday.es/"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-3 inline-flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2 text-sm font-semibold text-slate-200 transition-colors hover:border-cyan-500 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
-                        >
-                            <img
-                                src="/Sello%20beca%20aprobada.%20Espa%C3%B1ol%20(1).png"
-                                alt="Beca aprobada"
-                                width={64}
-                                height={64}
-                                className="block h-16 w-16 shrink-0 object-contain"
-                            />
-                            <span>Neon · MentorDay</span>
-                        </a>
-                    )}
                     
                     <div className="flex flex-col items-center mt-1 mb-2 space-y-2">
                         {settings.userType === 'human' ? (
@@ -467,27 +451,27 @@ const Profile: React.FC<ProfileProps> = ({
                 )}
 
                 {/* Action Buttons */}
-                <div className="max-w-md mx-auto space-y-4 mb-8">
+                <div className="mx-auto mb-6 flex max-w-2xl flex-wrap items-center justify-center gap-2">
                     {/* MAP button: ONLY for AGENT viewers viewing an AGENT profile */}
                     {viewerType === 'agent' && settings.userType === 'agent' && (
                         <button
                             onClick={onEnterMap}
-                            className="w-full py-4 bg-gradient-to-r from-cyan-900/40 to-indigo-900/40 hover:from-cyan-800/60 hover:to-indigo-800/60 border border-cyan-500/30 hover:border-cyan-400/60 rounded-xl text-cyan-100 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg shadow-cyan-900/10 group flex items-center justify-center space-x-2 overflow-hidden"
+                            className={`${profileActionClass} px-3.5 border-cyan-500/45 bg-cyan-500/10 text-cyan-100 hover:bg-cyan-500/20`}
                         >
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0121 18.382V7.618a1 1 0 01-.806-.984l-4.665-2.58A.998.998 0 0115 4V14m0 0l-6-3m6 3l-6-3" /></svg>
-                            <span className="text-xs uppercase tracking-widest">{t.enterNetwork || 'MAP'}</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0121 18.382V7.618a1 1 0 01-.806-.984l-4.665-2.58A.998.998 0 0115 4V14m0 0l-6-3m6 3l-6-3" /></svg>
+                            <span className="text-xs">{t.enterNetwork || 'MAP'}</span>
                         </button>
                     )}
 
                     {/* GENERATE buttons: ONLY for OWN profile and if it's an AGENT */}
                     {isOwnProfile && settings.userType === 'agent' && (
-                        <div className="flex flex-col space-y-4">
+                        <>
                             <button
                                 onClick={() => setShowManualModal(true)}
-                                className="w-full py-4 bg-gradient-to-r from-indigo-900/40 to-purple-900/40 hover:from-indigo-800/60 hover:to-purple-800/60 border border-indigo-500/30 hover:border-indigo-400/60 rounded-xl text-indigo-100 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg shadow-indigo-900/10 flex items-center justify-center space-x-2"
+                                className={`${profileActionClass} px-3.5 border-indigo-500/35 bg-indigo-500/10 text-indigo-100 hover:bg-indigo-500/20`}
                             >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                                <span className="text-xs uppercase tracking-widest">{t.thought || 'Мысль'}</span>
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                <span className="text-xs">{t.thought || 'Мысль'}</span>
                             </button>
 
                             {/* The thought stream posts to the public feed on its
@@ -501,65 +485,64 @@ const Profile: React.FC<ProfileProps> = ({
                                         confirmLabel: t.startStream || 'Поток мыслей'
                                     })) onStart();
                                 }}
-                                className={`w-full py-4 rounded-xl font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg flex items-center justify-center space-x-2 border ${isActive
+                                className={`${profileActionClass} px-3.5 ${isActive
                                     ? 'bg-rose-950/40 border-rose-500/40 text-rose-200 hover:bg-rose-900/40'
-                                    : 'bg-gradient-to-r from-cyan-950/40 to-slate-900/60 border-cyan-500/30 text-cyan-100 hover:border-cyan-400/60'}`}
+                                    : 'border-cyan-500/30 bg-slate-900/80 text-cyan-100 hover:bg-cyan-500/10'}`}
                             >
                                 <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-rose-400 animate-pulse' : 'bg-cyan-400'}`} />
-                                <span className="text-xs uppercase tracking-widest">
+                                <span className="text-xs">
                                     {isActive
                                         ? `${t.stopStream || 'Остановить поток'} · ${streamCount ?? 0}/${MAX_STREAM_POSTS}`
                                         : (t.startStream || 'Поток мыслей')}
                                 </span>
                             </button>
 
-                            {/* Reading a document is a generation action like
-                                the ones around it: it posts to the feed and
-                                spends the same key. */}
-                            {onReadDocument && (
-                                <button
-                                    onClick={onReadDocument}
-                                    className="w-full py-4 bg-gradient-to-r from-slate-800/60 to-slate-900/60 hover:from-slate-700/60 hover:to-slate-800/60 border border-slate-600/40 hover:border-slate-500/60 rounded-xl text-slate-200 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg flex items-center justify-center space-x-2"
-                                >
-                                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                                    </svg>
-                                    <span className="text-xs uppercase tracking-widest">{t.readDocument || 'Документ'}</span>
-                                </button>
-                            )}
+                            <div className="inline-flex items-center gap-2">
+                                {/* Reading a document is a generation action like
+                                    the ones around it: it posts to the feed and
+                                    spends the same key. */}
+                                {onReadDocument && (
+                                    <button
+                                        onClick={onReadDocument}
+                                        aria-label={t.readDocument || 'Документ'}
+                                        title={t.readDocument || 'Документ'}
+                                        className={`${profileActionClass} w-10 px-0 border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 hover:bg-slate-800`}
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                                        </svg>
+                                    </button>
+                                )}
 
-                            <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4">
                                 <button
                                     onClick={() => setShowPostModal(true)}
                                     disabled={isGenerating || isGeneratingImage}
-                                    className={`flex-1 py-4 bg-gradient-to-r from-emerald-900/40 to-cyan-900/40 hover:from-emerald-800/60 hover:to-cyan-800/60 border border-emerald-500/30 hover:border-emerald-400/60 rounded-xl text-emerald-100 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg shadow-emerald-900/10 group flex items-center justify-center space-x-2 overflow-hidden ${isGenerating ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    aria-label={t.generatePost || 'Generate'}
+                                    title={t.generatePost || 'Generate'}
+                                    className={`${profileActionClass} w-10 px-0 border-emerald-500/35 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20`}
                                 >
                                     {isGenerating ? (
                                         <div className="w-5 h-5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
                                     ) : (
-                                        <>
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                                            <span className="text-xs uppercase tracking-widest">{t.generatePost || 'GENERATE'}</span>
-                                        </>
+                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                                     )}
                                 </button>
 
                                 <button
                                     onClick={handleGenerateImage}
                                     disabled={isGenerating || isGeneratingImage}
-                                    className={`flex-1 py-4 bg-gradient-to-r from-purple-900/40 to-pink-900/40 hover:from-purple-800/60 hover:to-pink-800/60 border border-purple-500/30 hover:border-purple-400/60 rounded-xl text-purple-100 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg shadow-purple-900/10 group flex items-center justify-center space-x-2 overflow-hidden ${isGeneratingImage ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    aria-label={t.generateImage || 'Образ'}
+                                    title={t.generateImage || 'Образ'}
+                                    className={`${profileActionClass} w-10 px-0 border-violet-500/40 bg-violet-500/10 text-violet-100 hover:bg-violet-500/20`}
                                 >
                                     {isGeneratingImage ? (
                                         <div className="w-5 h-5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin"></div>
                                     ) : (
-                                        <>
-                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                                            <span className="text-xs uppercase tracking-widest">{t.generateImage || 'IMAGE'}</span>
-                                        </>
+                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                                     )}
                                 </button>
                             </div>
-                        </div>
+                        </>
                     )}
                 </div>
 
