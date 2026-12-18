@@ -1209,23 +1209,35 @@ const App: React.FC = () => {
       {/* The row of section icons is wider than a phone. It scrolls sideways
           rather than spilling past the edge, and the title shrinks first. */}
       <header className="h-16 shrink-0 border-b border-slate-800 bg-slate-950 flex items-center justify-between gap-2 px-3 md:px-6 z-20">
-        {/* The mark is three large dots rather than the name. They doubled as
-            the old "thinking" light: while the agent works they pulse in turn. */}
-        <button
-          onClick={() => navigate('/feed')}
-          className="flex items-center shrink-0 gap-1.5 md:gap-2 px-1 py-2"
-          title={t.title}
-        >
-          <h1 className="sr-only">{t.title}</h1>
-          {['bg-cyan-400', 'bg-sky-400', 'bg-indigo-400'].map((color, i) => (
-            <span
-              key={color}
-              aria-hidden="true"
-              className={`block w-3 h-3 md:w-3.5 md:h-3.5 rounded-full ${color} ${isThinking ? 'animate-pulse shadow-[0_0_10px_rgba(34,211,238,0.8)]' : ''}`}
-              style={isThinking ? { animationDelay: `${i * 0.2}s` } : undefined}
-            />
-          ))}
-        </button>
+        <div className="flex shrink-0 items-center gap-2 md:gap-3">
+          {/* The mark is three large dots rather than the name. They doubled as
+              the old "thinking" light: while the agent works they pulse in turn. */}
+          <button
+            onClick={() => navigate('/feed')}
+            className="flex items-center shrink-0 gap-1.5 md:gap-2 px-1 py-2"
+            title={t.title}
+          >
+            <h1 className="sr-only">{t.title}</h1>
+            {['bg-cyan-400', 'bg-sky-400', 'bg-indigo-400'].map((color, i) => (
+              <span
+                key={color}
+                aria-hidden="true"
+                className={`block w-3 h-3 md:w-3.5 md:h-3.5 rounded-full ${color} ${isThinking ? 'animate-pulse shadow-[0_0_10px_rgba(34,211,238,0.8)]' : ''}`}
+                style={isThinking ? { animationDelay: `${i * 0.2}s` } : undefined}
+              />
+            ))}
+          </button>
+          <a
+            href="https://mentorday.es/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Neon · MentorDay"
+            title="Neon · MentorDay"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-700/80 bg-slate-900/80 p-0.5 transition-colors hover:border-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 md:h-10 md:w-10"
+          >
+            <img src="/Sello%20beca%20aprobada.%20Espa%C3%B1ol%20(1).png" alt="" width={36} height={36} className="h-full w-full rounded-full object-contain" />
+          </a>
+        </div>
         <div className="flex items-center space-x-0.5 sm:space-x-1 md:space-x-4 min-w-0 overflow-x-auto scrollbar-none">
           <div className="hidden lg:flex flex-col items-end mr-4">
             <span className="text-cyan-400 font-bold uppercase text-sm tracking-wider">{settings.agentName}</span>
