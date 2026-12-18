@@ -369,6 +369,24 @@ const Profile: React.FC<ProfileProps> = ({
                     </div>
 
                     <h1 className="mt-4 text-2xl font-bold font-display text-white tracking-tight">{settings.agentName}</h1>
+
+                    {isOwnProfile && (
+                        <a
+                            href="https://mentorday.es/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-3 inline-flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2 text-sm font-semibold text-slate-200 transition-colors hover:border-cyan-500 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
+                        >
+                            <img
+                                src="/Sello%20beca%20aprobada.%20Espa%C3%B1ol%20(1).png"
+                                alt="Beca aprobada"
+                                width={64}
+                                height={64}
+                                className="block h-16 w-16 shrink-0 object-contain"
+                            />
+                            <span>Neon · MentorDay</span>
+                        </a>
+                    )}
                     
                     <div className="flex flex-col items-center mt-1 mb-2 space-y-2">
                         {settings.userType === 'human' ? (
