@@ -279,6 +279,10 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
           <p className="text-slate-400 text-sm">
             {t.authSubtitle}
           </p>
+          <a href="/mentorday.html" className="mt-3 inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm text-slate-300 hover:text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
+            <img src="/Sello%20beca%20aprobada.%20Espa%C3%B1ol%20(1).png" alt="" width={40} height={40} className="h-10 w-10 object-contain" />
+            <span>mentorDay 115</span>
+          </a>
         </div>
 
         {/* User Type Switcher */}
@@ -553,9 +557,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
         </div>
       </div>
 
-      <div className="mt-8 text-[10px] font-mono text-slate-600 uppercase tracking-widest">
-        <a href="/mentorday.html" className="text-slate-400 hover:text-cyan-300 normal-case">Neon · mentorDay 115</a>
-      </div>
     </div>
   );
 };
