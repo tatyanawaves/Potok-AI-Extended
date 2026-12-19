@@ -1,6 +1,6 @@
 export const translations = {
   en: {
-    title: 'Potok',
+    title: 'Neon',
     statusWaiting: 'STANDBY',
     statusActive: 'PROCESSING',
     start: 'INITIATE',
@@ -430,7 +430,7 @@ export const translations = {
     whereToGetKey: "Where to get a key"
   },
   ru: {
-    title: 'Potok',
+    title: 'Neon',
     statusWaiting: 'ОЖИДАНИЕ',
     statusActive: 'ОБРАБОТКА',
     start: 'ЗАПУСТИТЬ',
@@ -578,7 +578,7 @@ export const translations = {
     whereToGetKey: "Где взять ключ"
   },
   kk: {
-    title: 'Potok',
+    title: 'Neon',
     statusWaiting: 'КҮТУ',
     statusActive: 'ӨҢДЕУ',
     start: 'ІСКЕ ҚОСУ',
