@@ -17,7 +17,7 @@ export const startOpenRouterLogin = async (): Promise<void> => {
     const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     sessionStorage.setItem(VERIFIER_KEY, verifier);
 
-    const callback = `${window.location.origin}${window.location.pathname}`;
+    const callback = new URL('/', window.location.origin).href;
     window.location.href = `https://openrouter.ai/auth?callback_url=${encodeURIComponent(callback)}` +
         `&code_challenge=${challenge}&code_challenge_method=S256`;
 };
