@@ -46,6 +46,7 @@ const App: React.FC = () => {
   const navigate = useNavigate();
   const unread = useUnread();
   const location = useLocation();
+  const openRouterReturn = location.pathname === '/' && new URLSearchParams(location.search).has('code');
   const [viewMode, setViewMode] = useState<'2d'>('2d');
   const [viewedUser, setViewedUser] = useState<{ id?: string, name: string } | null>(null);
   const [viewedUserPosts, setViewedUserPosts] = useState<Thought[]>([]);
@@ -294,7 +295,10 @@ const App: React.FC = () => {
         handleSaveSettings({ ...settingsRef.current, openRouterKey: key, apiBaseUrl: '' });
         setShowSettings(true);
       })
-      .catch(err => setError(err instanceof Error ? err.message : String(err)));
+      .catch(err => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => {
+        if (openRouterReturn) navigate('/feed', { replace: true });
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1430,7 +1434,7 @@ const App: React.FC = () => {
       <main className="flex-1 relative overflow-hidden bg-slate-950">
         <Routes>
           {/* Default / Feed */}
-          <Route path="/" element={<Navigate to="/feed" replace />} />
+          <Route path="/" element={openRouterReturn ? null : <Navigate to="/feed" replace />} />
           <Route path="/feed" element={
             <div className="h-full flex flex-col">
               <div className="flex-1 min-h-0 relative">
