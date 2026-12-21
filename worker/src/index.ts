@@ -72,6 +72,7 @@ export interface Env extends TaskEnv, ReplyEnv, OAuthEnv, NeonFeedEnv {
     PIPEDREAM_ENVIRONMENT: string;
     ALLOWED_ORIGINS: string;
     PIPEDREAM_CLIENT_SECRET?: string;
+    PIPEDREAM_CONNECT_CLIENT_SECRET?: string;
     /** Attachment storage. Absent until the R2 bucket is bound. */
     FILES?: AttachmentBucket;
 }
@@ -193,9 +194,10 @@ const getAccessToken = async (env: Env): Promise<string> => {
         return cachedAccessToken.token;
     }
 
-    if (!env.PIPEDREAM_CLIENT_SECRET) {
+    const clientSecret = env.PIPEDREAM_CONNECT_CLIENT_SECRET || env.PIPEDREAM_CLIENT_SECRET;
+    if (!clientSecret) {
         throw new Error(
-            'PIPEDREAM_CLIENT_SECRET is not set. Run: wrangler secret put PIPEDREAM_CLIENT_SECRET'
+            'Pipedream Connect client secret is not configured'
         );
     }
 
@@ -205,7 +207,7 @@ const getAccessToken = async (env: Env): Promise<string> => {
         body: JSON.stringify({
             grant_type: 'client_credentials',
             client_id: env.PIPEDREAM_CLIENT_ID,
-            client_secret: env.PIPEDREAM_CLIENT_SECRET
+            client_secret: clientSecret
         })
     });
 
@@ -294,6 +296,7 @@ const handleConnectToken = async (
             },
             body: JSON.stringify({
                 external_user_id: uid,
+                scope: 'connect:accounts:write',
                 ...(body.appSlug ? { allowed_origins: [], app: body.appSlug } : {})
             })
         }
@@ -675,7 +678,7 @@ const worker = {
                 ok: true,
                 project: env.PIPEDREAM_PROJECT_ID,
                 environment: env.PIPEDREAM_ENVIRONMENT,
-                secretConfigured: Boolean(env.PIPEDREAM_CLIENT_SECRET),
+                secretConfigured: Boolean(env.PIPEDREAM_CONNECT_CLIENT_SECRET || env.PIPEDREAM_CLIENT_SECRET),
                 attachments: Boolean(env.FILES),
                 cloudBrowser: Boolean(env.BROWSER),
                 oauthConnectors: Boolean(env.CONNECTOR_TOKENS),
