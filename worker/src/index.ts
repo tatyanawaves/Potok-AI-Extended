@@ -327,7 +327,7 @@ const handleApps = async (
 
     const accessToken = await getAccessToken(env);
 
-    const url = new URL(`${PIPEDREAM_API}/apps`);
+    const url = new URL(`${PIPEDREAM_API}/connect/apps`);
     if (body.query?.trim()) url.searchParams.set('q', body.query.trim());
     url.searchParams.set('limit', '60');
     // The catalogue is alphabetical and far larger than one page: without
