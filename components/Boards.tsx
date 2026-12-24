@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useMessageHistory } from '../hooks/useMessageHistory';
+import type { HistoryListener } from '../services/messageHistory';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { useBoardMeetings } from '../hooks/useBoardMeetings';
 import { useIsWide } from '../hooks/useIsWide';
 import { subscribeToReadState, markRead, isBoardUnread, isChannelUnread, EMPTY_READ_STATE } from '../services/reads';
 import { subscribeToSpend } from '../services/spend';
@@ -17,11 +20,11 @@ import {
     subscribeToMessages, sendMessage, deleteMessage, parseMentions, isBot
 } from '../services/boards';
 import {
-    triggerAgentReplies, runBotDiscussion, designBot, probeToolServer, toolServersOf,
+    triggerAgentReplies, designBot, probeToolServer, toolServersOf,
     MAX_DISCUSSION_BOTS, MAX_DISCUSSION_ROUNDS, MAX_REQUESTS_PER_TURN, ToolPolicy
 } from '../services/boardAgent';
 import {
-    runOrchestration, estimateOrchestrationRequests, MAX_ORCHESTRATED_STEPS, OrchestrationProgress
+    estimateOrchestrationRequests, MAX_ORCHESTRATED_STEPS
 } from '../services/orchestrator';
 import { updateBot } from '../services/boards';
 import MemoryPanel from './MemoryPanel';
@@ -31,8 +34,8 @@ import { Hint } from './Learning';
 import { cloudBrowserUrl, connectedMcpUrl, startOAuthConnection, OAUTH_PRESETS, sandboxUrl, cloudRunUrl } from '../services/connectors';
 import { extractCodeFiles, toFile, CodeFile } from '../services/codeSave';
 import {
-    serverTasksAvailable, startServerTask, cancelServerTask, subscribeToTasks,
-    isActive, isLocalUrl, ServerTask, STALE_AFTER_MS
+    serverTasksAvailable,
+    isActive, isLocalUrl, STALE_AFTER_MS
 } from '../services/serverTasks';
 import {
     isPipedreamConfigured, listConnectedAccounts, toolServerUrlFor, ConnectedAccount
@@ -44,32 +47,29 @@ import { ForwardButton, ForwardedLabel } from './Forward';
 const splitUrls = (text: string): string[] =>
     [...new Set(text.split(/[\s,]+/).map(u => u.trim()).filter(Boolean))];
 
+const EMPTY_CHANNELS: BoardChannel[] = [];
+
 interface BoardsProps {
+    pro: boolean;
+    onProRequired: () => void;
     settings: AISettings;
     onViewProfile: (name: string, id?: string) => void;
 }
 
-const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
+const Boards: React.FC<BoardsProps> = props => {
+    const [uid, setUid] = useState(auth.currentUser?.uid);
+    useEffect(() => onAuthStateChanged(auth, user => setUid(user?.uid)), []);
+    return <BoardWorkspace key={uid ?? 'signed-out'} {...props} currentUid={uid} />;
+};
+
+const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ settings, onViewProfile, currentUid, pro, onProRequired }) => {
     const t = translations[settings.language] as any;
-
-    /**
-     * Firebase restores a session asynchronously, so auth.currentUser is still
-     * null on the first render after a page load. Reading it directly left the
-     * board stuck on "please sign in" for an already-signed-in user, because
-     * nothing re-rendered once the session arrived.
-     */
-    const [currentUid, setCurrentUid] = useState<string | undefined>(auth.currentUser?.uid);
-
     const isWide = useIsWide();
-
-    useEffect(() => onAuthStateChanged(auth, user => setCurrentUid(user?.uid)), []);
-
     const [boards, setBoards] = useState<Board[]>([]);
     const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
-    const [channels, setChannels] = useState<BoardChannel[]>([]);
+    const [channelList, setChannelList] = useState<{ boardId: string; rows: BoardChannel[] } | null>(null);
+    const channels = channelList && channelList.boardId === activeBoardId ? channelList.rows : EMPTY_CHANNELS;
     const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
-    const [messages, setMessages] = useState<BoardMessage[]>([]);
-
     const [draft, setDraft] = useState('');
     /** Files chosen but not yet sent, and the image opened for viewing. */
     const [pending, setPending] = useState<File[]>([]);
@@ -123,17 +123,12 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     // Bot-to-bot discussion: who takes part, what for, and how long it runs.
     const [discussionBots, setDiscussionBots] = useState<string[]>([]);
     const [discussionRounds, setDiscussionRounds] = useState(2);
-    const [discussionProgress, setDiscussionProgress] = useState<
-        { turn: number, total: number, bot: string } | null
-    >(null);
     const [toolPolicy, setToolPolicy] = useState<ToolPolicy>('ask');
-    const stopDiscussionRef = useRef(false);
 
     // Meetings: the orchestrator plans and checks the work; "round" is the
     // older fixed circle of turns.
     const [meetingMode, setMeetingMode] = useState<'orchestrator' | 'round'>('orchestrator');
     const [maxSteps, setMaxSteps] = useState(4);
-    const [orchestration, setOrchestration] = useState<OrchestrationProgress | null>(null);
 
     // Bot creation helpers: a persona written from a plain description, and a
     // check that the tool servers actually answer before the bot is saved.
@@ -151,7 +146,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     /** Keeps the files in the board's storage, as a message in this channel. */
     const saveCodeToBoard = async (files: CodeFile[]) => {
         if (!activeBoard || !activeChannelId || !currentUid) throw new Error('Откройте канал');
-        const attachments = await Promise.all(files.map(f => uploadAttachment({ boardId: activeBoard.id! }, toFile(f))));
+        const attachments = await Promise.all(files.map(f => uploadAttachment({ boardId: activeBoard.id!, channelId: activeChannelId }, toFile(f))));
         await sendMessage({
             channelId: activeChannelId,
             boardId: activeBoard.id!,
@@ -162,31 +157,17 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
             attachments
         });
     };
-    const [serverTasks, setServerTasks] = useState<ServerTask[]>([]);
+    const { serverTasks, tasksOffline, retryTasks, startMeeting, stopMeeting, cancelTask, busy: meetingBusy,
+        pendingTool, answerToolApproval, discussionProgress, orchestration
+    } = useBoardMeetings(currentUid, activeBoardId, activeChannelId);
 
-    /**
-     * Pending tool approval. The promise is resolved by the dialog's buttons,
-     * which suspends the bot's turn until the operator decides.
-     */
-    // A queue, not a single slot: steps of a meeting run in parallel, and two
-    // bots may ask at the same moment — one request must not replace the other.
-    const [toolQueue, setToolQueue] = useState<
-        Array<{ bot: string, tool: string, args: Record<string, any>, resolve: (ok: boolean) => void }>
-    >([]);
-    const pendingTool = toolQueue[0] || null;
-
-    const requestToolApproval = (bot: string, tool: string, args: Record<string, any>) =>
-        new Promise<boolean>(resolve => setToolQueue(queue => [...queue, { bot, tool, args, resolve }]));
-
-    const answerToolApproval = (allowed: boolean) => {
-        pendingTool?.resolve(allowed);
-        setToolQueue(queue => queue.slice(1));
-    };
-
-    const messagesEndRef = useRef<HTMLDivElement>(null);
     const modalInputRef = useRef<HTMLInputElement>(null);
 
     const openModal = (state: ModalState) => {
+        if (!pro && ['createBot', 'cloneAgent', 'discussion', 'editBot'].includes(state?.kind || '')) {
+            onProRequired();
+            return;
+        }
         setModalInput('');
         setPeopleSearch('');
         setPeople([]);
@@ -253,20 +234,21 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     }, [currentUid]);
 
     useEffect(() => {
-        if (!activeBoardId) {
-            setChannels([]);
-            return;
-        }
-        return subscribeToChannels(activeBoardId, setChannels);
+        setChannelList(null);
+        if (!activeBoardId) return;
+        let active = true;
+        const stop = subscribeToChannels(activeBoardId, rows => {
+            if (active) setChannelList({ boardId: activeBoardId, rows });
+        });
+        return () => { active = false; stop(); };
     }, [activeBoardId]);
 
-    useEffect(() => {
-        if (!activeBoardId || !activeChannelId) {
-            setMessages([]);
-            return;
-        }
-        return subscribeToMessages(activeBoardId, activeChannelId, setMessages);
-    }, [activeBoardId, activeChannelId]);
+    const channelId = activeChannel?.id;
+    const listen = React.useCallback((next: HistoryListener<BoardMessage>, fail: () => void) =>
+        activeBoardId && channelId ? subscribeToMessages(activeBoardId, channelId, next, fail) : () => {},
+        [activeBoardId, channelId]);
+    const history = useMessageHistory(listen);
+    const messages = history.rows;
 
     // Select the first board / channel once they load.
     // Picking the first board for the user only helps when the list stays
@@ -281,11 +263,6 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     }, [currentUid]);
 
     useEffect(() => {
-        if (!activeBoardId || !serverTasksAvailable()) { setServerTasks([]); return; }
-        return subscribeToTasks(activeBoardId, setServerTasks);
-    }, [activeBoardId]);
-
-    useEffect(() => {
         if (!currentUid) return;
         return subscribeToSpend(currentUid, setSpend);
     }, [currentUid]);
@@ -295,20 +272,23 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     useEffect(() => {
         if (modal?.kind !== 'addHuman') return;
 
+        const request = new AbortController();
         if (peopleTimer.current) window.clearTimeout(peopleTimer.current);
         setSearchingPeople(true);
 
         peopleTimer.current = window.setTimeout(async () => {
             try {
-                setPeople(await searchProfiles(peopleSearch, currentUid));
+                const profiles = await searchProfiles(peopleSearch, currentUid, request.signal);
+                if (!request.signal.aborted) setPeople(profiles);
             } catch (e) {
-                setError(e instanceof Error ? e.message : String(e));
+                if (!request.signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                setSearchingPeople(false);
+                if (!request.signal.aborted) setSearchingPeople(false);
             }
         }, 250);
 
         return () => {
+            request.abort();
             if (peopleTimer.current) window.clearTimeout(peopleTimer.current);
         };
     }, [modal, peopleSearch, currentUid]);
@@ -316,9 +296,9 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     // While a channel is open its messages count as seen, including ones that
     // arrive as you watch — a bot answering in front of you is not unread.
     useEffect(() => {
-        if (!currentUid || !activeBoardId || !activeChannelId) return;
-        markRead(currentUid, { channelId: activeChannelId, boardId: activeBoardId }).catch(() => { });
-    }, [currentUid, activeBoardId, activeChannelId, messages.length]);
+        if (!currentUid || !activeBoardId || !activeChannel?.id) return;
+        markRead(currentUid, { channelId: activeChannel.id, boardId: activeBoardId }).catch(() => { });
+    }, [currentUid, activeBoardId, activeChannel?.id, messages.at(-1)?.id]);
 
     useEffect(() => {
         if (channels.length === 0) {
@@ -330,38 +310,6 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
             setActiveChannelId(channels[0].id!);
         }
     }, [channels, activeChannelId, isWide]);
-
-    /**
-     * Keep the newest message in view.
-     *
-     * Jumping, not gliding, when the channel changes: a smooth scroll over a
-     * long history is still travelling when an attachment image finishes
-     * loading and grows the page, and the animation ends somewhere in the
-     * middle of old messages — which reads as an empty channel.
-     */
-    useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
-    }, [activeChannelId]);
-
-
-    /**
-     * Images finish loading after the scroll has already happened, and each one
-     * pushes the newest message further down. Nothing fires on that, so the
-     * load events of the images themselves are the signal to catch up.
-     */
-    useEffect(() => {
-        const end = messagesEndRef.current;
-        const scroller = end?.parentElement;
-        if (!scroller) return;
-
-        const stick = () => end?.scrollIntoView({ behavior: 'auto' });
-        scroller.addEventListener('load', stick, true);
-        return () => scroller.removeEventListener('load', stick, true);
-    }, [activeChannelId]);
-
-    useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
 
     // --- Actions ---
 
@@ -415,6 +363,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
         Boolean(activeBoard?.members.some(m => m.name.toLowerCase() === name.trim().toLowerCase()));
 
     const handleCreateBot = async (name: string, systemPrompt: string) => {
+        if (!pro) { onProRequired(); return; }
         if (!activeBoardId || !currentUid) return;
 
         if (nameIsTaken(name)) {
@@ -430,6 +379,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
     };
 
     const handleCloneAgent = async (profile: Record<string, any>, name: string) => {
+        if (!pro) { onProRequired(); return; }
         if (!activeBoardId || !currentUid) return;
 
         if (nameIsTaken(name)) {
@@ -451,82 +401,23 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
      * bots × rounds and is shown before the run starts.
      */
     const handleStartDiscussion = async (task: string) => {
+        if (!pro) { onProRequired(); return; }
         if (!activeBoard || !activeChannel || !activeChannelId || !currentUid) return;
 
         const bots = activeBoard.members.filter(m => discussionBots.includes(m.id));
         if (bots.length === 0) throw new Error(t.pickBots || 'Выберите хотя бы одного бота');
         if (!task.trim()) throw new Error(t.taskRequired || 'Опишите задачу');
 
-        closeModal();
-        stopDiscussionRef.current = false;
-
-        await sendMessage({
-            channelId: activeChannelId,
-            boardId: activeBoard.id!,
-            authorId: currentUid,
-            authorName: settings.agentName || 'User',
-            authorType: settings.userType === 'agent' ? 'agent' : 'human',
-            content: `${t.discussionBrief || 'Обсуждение'}: ${task.trim()}\n${bots.map(b => `@${b.name}`).join(' ')}`
-        });
-
-        try {
-            if (meetingMode === 'orchestrator' && runOnServer) {
-                // Handed to the worker; progress arrives through the task
-                // document, the same way for every member of the board.
-                await startServerTask({
-                    boardId: activeBoard.id!,
-                    channelId: activeChannelId,
-                    channelName: activeChannel.name,
-                    task: task.trim(),
-                    maxSteps,
-                    botIds: bots.map(b => b.id),
-                    toolPolicy: toolPolicy === 'off' ? 'off' : 'auto',
-                    settings
-                });
-                return;
-            }
-
-            if (meetingMode === 'orchestrator') {
-                await runOrchestration({
-                    boardId: activeBoard.id!,
-                    channelId: activeChannelId,
-                    channelName: activeChannel.name,
-                    bots,
-                    task: task.trim(),
-                    maxSteps,
-                    settings,
-                    author: { id: currentUid, name: settings.agentName || 'User' },
-                    toolPolicy,
-                    approveTool: requestToolApproval,
-                    onProgress: setOrchestration,
-                    shouldStop: () => stopDiscussionRef.current
-                });
-                return;
-            }
-
-            await runBotDiscussion({
-                boardId: activeBoard.id!,
-                channelId: activeChannelId,
-                channelName: activeChannel.name,
-                bots,
-                task: task.trim(),
-                rounds: discussionRounds,
-                settings,
-                onTurn: (turn, total, bot) => setDiscussionProgress({ turn, total, bot }),
-                shouldStop: () => stopDiscussionRef.current,
-                toolPolicy,
-                approveTool: requestToolApproval
-            });
-        } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
-        } finally {
-            setDiscussionProgress(null);
-            setOrchestration(null);
-        }
+        const brief = `${t.discussionBrief || 'Обсуждение'}: ${task.trim()}\n${bots.map(b => `@${b.name}`).join(' ')}`;
+        await startMeeting({
+            task: task.trim(), brief, channelName: activeChannel.name, bots, settings, toolPolicy,
+            maxSteps, rounds: discussionRounds, mode: meetingMode, onServer: runOnServer
+        }, closeModal);
     };
 
     /** Writes a persona from the description in the create-bot dialog. */
     const handleDesignBot = async () => {
+        if (!pro) { onProRequired(); return; }
         if (!botDescription.trim() || designing) return;
         setDesigning(true);
         setError(null);
@@ -551,7 +442,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
         let failed = false;
         for (const url of urls) {
             try {
-                const tools = await probeToolServer(url, settings);
+                const tools = await probeToolServer(url);
                 lines.push(`${new URL(url).host}: ${tools.length} — ${tools.slice(0, 8).map(t => t.name).join(', ')}${tools.length > 8 ? '…' : ''}`);
             } catch (e) {
                 failed = true;
@@ -618,12 +509,22 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
         setPending(prev => [...prev, ...chosen]);
     };
 
+    const composerScope = useRef<symbol | null>(null);
+    useLayoutEffect(() => {
+        composerScope.current = Symbol();
+        setIsAgentThinking(false);
+        setUploading(false);
+        return () => { composerScope.current = null; };
+    }, [activeBoardId, activeChannelId]);
+
     const handleSend = async () => {
         const content = draft.trim();
         const files = pending;
 
         if ((!content && files.length === 0) || !activeChannelId || !currentUid || !activeChannel || !activeBoard) return;
 
+        const scope = composerScope.current;
+        const isCurrent = () => scope !== null && composerScope.current === scope;
         setDraft('');
         setPending([]);
         setError(null);
@@ -647,12 +548,13 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
             if (files.length) {
                 setUploading(true);
                 attachments = await Promise.all(
-                    files.map(file => uploadAttachment({ boardId: activeBoard.id! }, file))
+                    files.map(file => uploadAttachment({ boardId: activeBoard.id!, channelId: activeChannelId }, file))
                 );
-                setUploading(false);
+                if (isCurrent()) setUploading(false);
             }
 
-            const sent = await sendMessage({
+            if (auth.currentUser?.uid !== currentUid) return;
+            await sendMessage({
                 channelId: activeChannelId,
                 boardId: activeBoard.id!,
                 authorId: currentUid,
@@ -662,11 +564,13 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                 ...(attachments.length ? { attachments } : {})
             });
 
-            if (!mentionsBot) return;
+            if (!mentionsBot || auth.currentUser?.uid !== currentUid) return;
+
+            if (!pro) { if (isCurrent()) onProRequired(); return; }
 
             // Replies are generated here, on this user's key: mentioning a bot
             // is what costs tokens, so the mentioner pays for it.
-            setIsAgentThinking(true);
+            if (isCurrent()) setIsAgentThinking(true);
             try {
                 await triggerAgentReplies(
                     mentionedNames,
@@ -678,14 +582,15 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                     settings
                 );
             } finally {
-                setIsAgentThinking(false);
+                if (isCurrent()) setIsAgentThinking(false);
             }
         } catch (e) {
+            if (!isCurrent()) return;
             setError(e instanceof Error ? e.message : String(e));
             setDraft(content);
             setPending(files);
         } finally {
-            setUploading(false);
+            if (isCurrent()) setUploading(false);
         }
     };
 
@@ -753,7 +658,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                     {isBoardUnread(board, reads, currentUid || '') && (
                                         <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 mr-1.5 align-middle" />
                                     )}
-                                    {board.name}
+                                    {board.name}{board.deleting && ` · ${t.cleanupPending}`}
                                 </span>
                                 {board.ownerId === currentUid && (
                                     <button
@@ -816,9 +721,9 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                     {isChannelUnread(channel, reads, currentUid || '') && (
                                         <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 mr-1.5 align-middle" />
                                     )}
-                                    #{channel.name}
+                                    #{channel.name}{channel.deleting && ` · ${t.cleanupPending}`}
                                 </span>
-                                {activeBoard.ownerId === currentUid && channels.length > 1 && (
+                                {activeBoard.ownerId === currentUid && (channels.length > 1 || channel.deleting) && (
                                     <button
                                         onClick={(e) => {
                                             e.stopPropagation();
@@ -901,7 +806,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                 {activeChannelId && (
                                     <button
                                         onClick={() => openModal({ kind: 'discussion' })}
-                                        disabled={Boolean(discussionProgress || orchestration)}
+                                        disabled={meetingBusy}
                                         className="px-3 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-wider border border-indigo-500/30 bg-indigo-950/30 text-indigo-300 hover:bg-indigo-900/40 transition-all disabled:opacity-40"
                                     >
                                         {t.discussion || 'Совещание'}
@@ -933,14 +838,19 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                             covered the channel header — and with it the only
                             button that closes the panel. */}
                         <div className="flex-1 flex min-h-0 relative">
-                            <div className="flex-1 overflow-y-auto p-5 space-y-4 min-w-0">
+                            <div {...history.scrollProps} className="flex-1 overflow-y-auto p-5 space-y-4 min-w-0">
+                                {history.status !== 'done' && (
+                                    <button type="button" className="block mx-auto text-xs text-indigo-300" onClick={history.load} disabled={history.status === 'busy'}>
+                                        {history.status === 'error' ? t.historyRetry : history.status === 'busy' ? t.historyLoading : t.historyOlder}
+                                    </button>
+                                )}
                                 {messages.length === 0 ? (
                                     <p className="text-center text-slate-600 text-xs py-12 leading-relaxed">
                                         {t.noMessages || 'Сообщений пока нет.'}<br />
                                         {t.mentionHint || 'Упомяните агента через @имя, чтобы он ответил.'}
                                     </p>
                                 ) : messages.map(msg => (
-                                    <div key={msg.id} className="group flex space-x-3">
+                                    <div key={msg.id} data-message className="group flex space-x-3">
                                         <div className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-xs font-bold font-mono ${msg.authorType === 'agent'
                                             ? 'bg-indigo-950/60 text-indigo-300 border border-indigo-500/30'
                                             : 'bg-slate-800 text-slate-300 border border-slate-700'
@@ -1043,6 +953,11 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                     </div>
                                 ))}
 
+                                {tasksOffline && (
+                                    <div role="status" className="text-xs text-amber-300">
+                                        {t.tasksOffline}. <button className="underline" onClick={retryTasks}>{t.retryTasks}</button>
+                                    </div>
+                                )}
                                 {serverTasks
                                     .filter(task => task.channelId === activeChannelId
                                         && (isActive(task) || Date.now() - (task.updatedAt || 0) < 10 * 60_000))
@@ -1055,7 +970,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isActive(task) && !stale ? 'bg-sky-400 animate-pulse' : task.status === 'failed' ? 'bg-rose-500' : 'bg-slate-500'}`}></span>
                                                         <span className="truncate" title={task.task}>
                                                             🛰 {t.onServer || 'сервер'} ·{' '}
-                                                            {stale ? (t.taskStale || 'нет вестей больше 20 минут')
+                                                            {task.status === 'unconfirmed' ? t.taskUnconfirmed : stale ? (t.taskStale || 'нет вестей больше 20 минут')
                                                                 : task.status === 'done' ? `${t.taskDone || 'готово'} · ${task.progress}%`
                                                                     : task.status === 'stopped' ? (t.taskStopped || 'остановлено')
                                                                         : task.status === 'failed' ? `${t.taskFailed || 'ошибка'}: ${task.error || ''}`
@@ -1075,7 +990,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                                 </div>
                                                 {isActive(task) && !task.cancelRequested && (
                                                     <button
-                                                        onClick={() => cancelServerTask(activeBoard.id!, task.id).catch(e => setError(e instanceof Error ? e.message : String(e)))}
+                                                        onClick={() => cancelTask(task.id).catch(e => setError(e instanceof Error ? e.message : String(e)))}
                                                         className="shrink-0 px-2.5 py-1 rounded-md border border-rose-500/30 bg-rose-950/20 text-rose-300 text-[10px] font-mono uppercase tracking-wider hover:bg-rose-900/30 transition-colors"
                                                     >
                                                         {t.stop || 'Стоп'}
@@ -1102,7 +1017,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                             </div>
                                         </div>
                                         <button
-                                            onClick={() => { stopDiscussionRef.current = true; }}
+                                            onClick={stopMeeting}
                                             className="shrink-0 px-2.5 py-1 rounded-md border border-rose-500/30 bg-rose-950/20 text-rose-300 text-[10px] font-mono uppercase tracking-wider hover:bg-rose-900/30 transition-colors"
                                         >
                                             {t.stop || 'Стоп'}
@@ -1126,7 +1041,7 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                             </span>
                                         </div>
                                         <button
-                                            onClick={() => { stopDiscussionRef.current = true; }}
+                                            onClick={stopMeeting}
                                             className="shrink-0 ml-3 px-2.5 py-1 rounded-md border border-rose-500/30 bg-rose-950/20 text-rose-300 text-[10px] font-mono uppercase tracking-wider hover:bg-rose-900/30 transition-colors"
                                         >
                                             {t.stop || 'Стоп'}
@@ -1134,7 +1049,6 @@ const Boards: React.FC<BoardsProps> = ({ settings, onViewProfile }) => {
                                     </div>
                                 )}
 
-                                <div ref={messagesEndRef} />
                             </div>
 
                             {showMemory && activeChannelId && (

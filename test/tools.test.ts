@@ -1,3 +1,4 @@
+import { McpClient } from '../services/mcp';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { extractCodeFiles, safePath } from '../services/codeSave';
 import { parseAdvice } from '../services/runtime/advisor';
@@ -84,7 +85,7 @@ describe('pausing a step', () => {
             getSummary: async () => EMPTY_SUMMARY, replaceSummary: async () => true,
             getMessagesSince: async () => [], postMessage: async m => { messages.push(m); },
             loadNotes: async () => [], addNote: async () => { }, setNoteEmbedding: async () => { },
-            toolToken: async () => undefined
+            mcp: new McpClient(async () => undefined)
         };
         let calls = 0;
         const reply = (message: any) => new Response(JSON.stringify({ choices: [{ message }] }), { status: 200 });

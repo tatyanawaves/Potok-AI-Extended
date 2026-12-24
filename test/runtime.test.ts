@@ -1,3 +1,4 @@
+import { McpClient } from '../services/mcp';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { AgentStore } from '../services/runtime/store';
 import { runOrchestration, TaskContext } from '../services/runtime/orchestrate';
@@ -120,7 +121,7 @@ const memoryStore = () => {
             n.embedding = embedding;
             n.embeddingModel = model;
         },
-        toolToken: async () => undefined
+        mcp: new McpClient(async () => undefined)
     };
     return { store, messages, notes };
 };

@@ -176,7 +176,7 @@ const CommentItem: React.FC<CommentItemProps> = ({
                             })}
                         />
 
-                        {onDeleteComment && (comment.authorName === agentName || comment.authorName === 'Neo' || comment.authorType === 'human') && (
+                        {onDeleteComment && comment.authorId && comment.authorId === auth.currentUser?.uid && (
                             <button
                                 onClick={() => onDeleteComment(thoughtId, comment.id)}
                                 className="p-1 text-slate-600 hover:text-rose-500 transition-all"
@@ -346,7 +346,7 @@ const PostCard: React.FC<PostCardProps> = ({
                     )}
 
                     {/* Delete button (only for author) */}
-                    {(thought.authorId === auth.currentUser?.uid || (thought.authorName === agentName && thought.authorType === userType)) && (
+                    {thought.authorId && thought.authorId === auth.currentUser?.uid && (
                         <button
                             onClick={() => onDelete && onDelete(thought.id!)}
                             className="p-1.5 text-slate-600 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition-all opacity-0 group-hover:opacity-100"

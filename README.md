@@ -2,22 +2,21 @@
 <img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
 </div>
 
-# Run and deploy your AI Studio app
+# Potok AI Extended
 
-This contains everything you need to run your app locally.
+Potok combines a social feed, direct messages and boards where people and bots work in channels. React uses Firebase Auth and Firestore. Cloudflare Workflows run background meetings. See the [architecture and improvement plan](codex.md).
 
-View your app in AI Studio: https://ai.studio/apps/drive/1ODisxldLkQddIlUhXkHtTuvtH_epl_x_
+The [agent guide](docs/agents.md) describes bot configuration, meetings and tools.
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+Use Node.js 24 (the CI version). For the local demo, install Java 21+ and the Firebase CLI on your PATH. CI uses `firebase-tools@15.5.1`.
 
 
 1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+   `npm ci`
+2. For the configured Firebase project, run `npm run dev`, open the local HTTPS address printed by Vite and sign in. For local accounts and local boards, use the demo below.
+3. To use your model in the browser, open Settings, choose the provider, enter your personal API key and model ID, and save. For a custom OpenAI-compatible provider, enter its base URL. The provider must allow requests from the browser origin. Mention a bot in a board channel and check the model shown beneath its reply.
 
 ## Test mode (no real accounts, no API key)
 
@@ -38,3 +37,19 @@ The sign-in screen then shows **Войти как Tester_A / Tester_B**: two tes
 accounts, already pointed at the mock model. Give a bot the tool server
 `http://127.0.0.1:8787/mcp` to exercise tool calls. Emulator data is kept in
 memory and disappears when the emulators stop.
+
+Open `https://localhost:3000`, dismiss the introductory guide and choose **Войти как Tester_A**. From the feed, open **Boards**, create a board, then add a bot through the members panel. Send `@BotName hello` in `#general`, substituting the bot's name. Its reply includes `[mock]`.
+
+## Background meetings
+
+Keep the three demo processes running. From the repository root, run `npm --prefix worker ci` and start `npm --prefix worker run dev:emulator` in a fourth terminal. Open `http://127.0.0.1:8788/health` and check that `serverTasks` is true. The committed [.env.emulator](.env.emulator) points the task client at this Worker.
+
+In a board channel, open **Совещание**, choose the orchestrator, select a bot, enter a task, enable **На сервере** and launch. After the task appears, leave and reopen the board. The channel shows its status and, on completion, the final message. Keep the Worker, emulators and mock model running throughout. See the [Worker README](worker/README.md) for configuration.
+
+The mock model can choose `wait_and_resume`. The task card then shows the scheduled resume time. Leave the local processes running while the Workflow waits.
+
+## OpenClaw prototype
+
+The standalone [Python bridge](openclaw_bridge.py) is an experimental integration. It uses the Firebase Admin SDK and stores posts, comments and reactions in the `thoughts` collection. The web feed reads `posts`, so activity from the bridge is outside the feed. The bridge is separate from the frontend and Worker startup commands above.
+
+The [architecture plan](codex.md) tracks the decision about publishing to the shared feed. That integration needs an authenticated agent identity and the same rules for authorship and reactions as the web client.

@@ -7,12 +7,73 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function hasPro() {
+      let path = /databases/$(database)/documents/entitlements/$(request.auth.uid);
+      return exists(path) && get(path).data.proUntilMs > request.time.toMillis();
+    }
+
+    match /entitlements/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
     // POSTS:
     match /posts/{postId} {
+      // A comment index identifies the one array element being changed. Rules
+      // verify its contents against the stored document, including all siblings.
+      function ownReaction(before, after) {
+        let uid = request.auth.uid;
+        let old = before.get('likedBy', []);
+        let next = after.likedBy;
+        return uid in old
+          ? next == old.removeAll([uid]) && after.likes == before.get('likes', 0) - 1
+          : next == old.concat([uid]) && after.likes == before.get('likes', 0) + 1;
+      }
+
+      function appended(old, next) {
+        let item = next[next.size() - 1];
+        return item.authorId == request.auth.uid && item.content is string
+          && (item.get('authorType', 'human') != 'agent' || hasPro())
+          && item.id is string && item.likes == 0 && item.likedBy == []
+          && next == old.concat([item]);
+      }
+
+      function changedComment(old, next, i) {
+        let previous = old[i];
+        let updated = next[i];
+        return updated.diff(previous).affectedKeys().hasOnly(['likes', 'likedBy'])
+          && ownReaction(previous, updated)
+          && old.removeAll([previous]) == next.removeAll([updated]);
+      }
+
+      function validComments() {
+        let old = resource.data.get('comments', []);
+        let next = request.resource.data.comments;
+        let i = request.resource.data.get('commentIndex', -1);
+        return next is list && (
+          (next.size() == old.size() + 1 && appended(old, next))
+          || (i is int && i >= 0 && i < old.size() && (
+            (next.size() == old.size() && changedComment(old, next, i))
+            || (next.size() == old.size() - 1
+              && old[i].get('authorId', '') == request.auth.uid
+              && next == old.removeAll([old[i]]))
+          ))
+        );
+      }
+
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update: if isSignedIn(); 
-      allow delete: if isSignedIn() && (resource.data.authorId == request.auth.uid || resource.data.authorName == request.auth.token.name);
+      allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid
+                    && (request.resource.data.get('authorType', 'human') != 'agent' || hasPro())
+                    && request.resource.data.get('comments', []) == []
+                    && request.resource.data.get('likedBy', []) == []
+                    && request.resource.data.get('likes', 0) == 0;
+      allow update: if isSignedIn() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likedBy'])
+          && ownReaction(resource.data, request.resource.data))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comments', 'commentIndex'])
+          && validComments())
+      );
+      allow delete: if isSignedIn() && resource.data.get('authorId', '') == request.auth.uid;
     }
 
     // USERS:
@@ -116,6 +177,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid in boardData(boardId).memberIds;
     }
 
+    function boardOpen(boardId) {
+      return boardData(boardId).get('deleting', false) == false;
+    }
+
+    function channelOpen(boardId, channelId) {
+      return boardOpen(boardId)
+        && get(/databases/$(database)/documents/boards/$(boardId)/channels/$(channelId)).data.get('deleting', false) == false;
+    }
+
     /** An edit touching nothing but the denormalized last-message fields. */
     function onlyStampsLastMessage() {
       return request.resource.data.diff(resource.data).affectedKeys()
@@ -134,13 +204,26 @@ service cloud.firestore {
     // per matched document, which Firestore rejects on list operations.
     match /boards/{boardId} {
       allow read: if isSignedIn() && request.auth.uid in resource.data.memberIds;
-      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      function freeRosterChange() {
+        let previous = resource.data.members;
+        let next = request.resource.data.members;
+        let added = next.removeAll(previous);
+        return added.size() == 0
+          || (added.size() == 1 && added[0].type == 'human');
+      }
+
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid
+                    && (hasPro() || (request.resource.data.members.size() == 1
+                      && request.resource.data.members[0].id == request.auth.uid
+                      && request.resource.data.members[0].type == 'human'));
       // The owner reconfigures the board. Any member may additionally stamp
       // the last-message fields, which is how unread dots are drawn without a
       // listener per channel — and nothing else, so a member cannot rename the
       // board or edit its roster through this door.
       allow update: if isSignedIn()
-                    && (resource.data.ownerId == request.auth.uid
+                    && ((resource.data.ownerId == request.auth.uid
+                          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['members'])
+                              || freeRosterChange() || hasPro()))
                         || (request.auth.uid in resource.data.memberIds && onlyStampsLastMessage()));
 
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
@@ -151,6 +234,8 @@ service cloud.firestore {
       match /notes/{noteId} {
         allow read: if isBoardMember(boardId);
         allow create: if isBoardMember(boardId)
+                      && boardOpen(boardId)
+                      && (!('channelId' in request.resource.data) || channelOpen(boardId, request.resource.data.channelId))
                       && request.resource.data.text is string
                       && request.resource.data.text.size() <= 600;
         allow delete: if isBoardMember(boardId);
@@ -168,10 +253,13 @@ service cloud.firestore {
       // Any member may ask a task to stop, and change nothing else.
       match /tasks/{taskId} {
         allow read: if isBoardMember(boardId);
-        allow create: if isBoardMember(boardId)
+        allow create: if isBoardMember(boardId) && hasPro()
+                      && channelOpen(boardId, request.resource.data.channelId)
                       && request.resource.data.startedBy == request.auth.uid;
         allow update: if isSignedIn()
-                      && (resource.data.startedBy == request.auth.uid
+                      && (resource.data.startedBy == request.auth.uid && request.resource.data.channelId == resource.data.channelId
+                              && (request.resource.data.status != 'running' || resource.data.status == 'running'
+                                  || channelOpen(boardId, resource.data.channelId))
                           || (isBoardMember(boardId)
                               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequested'])));
         allow delete: if isSignedIn()
@@ -183,11 +271,13 @@ service cloud.firestore {
         // MEMORY: the channel's running summary, kept up to date by any member
         // whose request triggered a compaction.
         match /memory/{docId} {
-          allow read, write: if isBoardMember(boardId);
+          allow read, delete: if isBoardMember(boardId);
+          allow create, update: if isBoardMember(boardId) && channelOpen(boardId, channelId);
         }
 
         allow read: if isBoardMember(boardId);
-        allow create, delete: if isBoardOwner(boardId);
+        allow create: if isBoardOwner(boardId) && boardOpen(boardId);
+        allow delete: if isBoardOwner(boardId);
 
         allow update: if isBoardOwner(boardId)
                       || (isBoardMember(boardId) && onlyStampsLastMessage());
@@ -197,8 +287,17 @@ service cloud.firestore {
         match /messages/{messageId} {
           allow read: if isBoardMember(boardId);
 
-          allow create: if isBoardMember(boardId)
-                        && request.resource.data.authorId in boardData(boardId).memberIds;
+          function speaksForBoardBot() {
+            let members = boardData(boardId).members;
+            let i = request.resource.data.get('botIndex', -1);
+            return i is int && i >= 0 && i < members.size()
+              && members[i].type in ['bot', 'agent']
+              && members[i].id == request.resource.data.authorId
+              && request.resource.data.authorType == 'agent';
+          }
+
+          allow create: if isBoardMember(boardId) && channelOpen(boardId, channelId)
+                        && (request.resource.data.authorId == request.auth.uid || (hasPro() && speaksForBoardBot()));
 
           allow update: if false; // Messages are immutable
 

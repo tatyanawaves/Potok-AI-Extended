@@ -16,8 +16,8 @@
  */
 
 import type { AISettings, BoardMember } from '../../types';
-import { isBot } from '../../services/mentions';
-import { setMcpFetch } from '../../services/mcp';
+import { isBot, parseMentions } from '../../services/mentions';
+import { McpClient, sameHttpOrigin } from '../../services/mcp';
 import { MAX_ORCHESTRATED_STEPS } from '../../services/orchestratorCore';
 import type { TaskContext } from '../../services/runtime/orchestrate';
 import { FirestoreRest, TokenSource, restAgentStore, type FirestoreConfig } from './firestoreRest';
@@ -25,6 +25,7 @@ import { seal, open } from './taskCrypto';
 
 /** The Workflow binding, typed structurally so tests need no Cloudflare globals. */
 export interface TaskWorkflowBinding {
+    get(id: string): Promise<{ status(): Promise<{ status: string }> }>;
     create(options: {
         id?: string;
         params?: TaskParams;
@@ -45,6 +46,7 @@ export interface TaskEnv {
 }
 
 export interface TaskParams {
+    brief?: { content: string; authorType: 'human' | 'agent' };
     taskId: string;
     boardId: string;
     channelId: string;
@@ -83,7 +85,7 @@ export const firestoreConfig = (env: TaskEnv): FirestoreConfig => {
 };
 
 /** A token source that is just the caller's current ID token. */
-const fixedToken = (idToken: string) => ({ get: async () => idToken }) as unknown as TokenSource;
+const fixedToken = (idToken: string) => ({ get: async () => idToken });
 
 const decodePayload = (jwt: string): any => {
     try {
@@ -98,6 +100,7 @@ export interface OpenRuntime {
     ctx: TaskContext;
     rest: FirestoreRest;
     cancelRequested(): Promise<boolean>;
+    deleting(): Promise<boolean>;
     setTask(fields: Record<string, unknown>): Promise<void>;
 }
 
@@ -114,15 +117,13 @@ export const openRuntime = async (
     const tokens = new TokenSource(firestoreConfig(env), secrets.refreshToken);
     const rest = new FirestoreRest(firestoreConfig(env), tokens);
 
-    setMcpFetch((url, init) => url.startsWith(params.selfOrigin)
-        ? selfFetch(new Request(url, init))
-        : fetch(url, init));
-
-    const store = restAgentStore(rest, {
-        // The Pipedream bridge takes the user's ID token; other servers the
-        // token the user saved for them.
-        toolToken: async url => url.startsWith(params.selfOrigin) ? tokens.get() : secrets.mcpTokens?.[url]
-    });
+    const mcp = new McpClient(
+        async url => sameHttpOrigin(url, params.selfOrigin) ? tokens.get() : secrets.mcpTokens?.[url],
+        (url, init) => sameHttpOrigin(url, params.selfOrigin)
+            ? selfFetch(new Request(url, init))
+            : fetch(url, init)
+    );
+    const store = restAgentStore(rest, { callerId: params.author.id, mcp });
 
     const settings: AISettings = {
         ...params.settings,
@@ -148,14 +149,44 @@ export const openRuntime = async (
             author: params.author,
             toolPolicy: params.toolPolicy
         },
+        deleting: async () => {
+            const board = await rest.get(`boards/${params.boardId}`);
+            if (!board || board.data.deleting) return true;
+            const channel = await rest.get(`boards/${params.boardId}/channels/${params.channelId}`);
+            return !channel || Boolean(channel.data.deleting);
+        },
         cancelRequested: async () => Boolean((await rest.get(path))?.data.cancelRequested),
         setTask: async fields => {
-            await rest.update(path, { ...fields, updatedAt: Date.now() }).catch(error => {
-                console.error('[tasks] progress write failed', error);
-            });
+            if (!await rest.update(path, { ...fields, updatedAt: Date.now() }, 'currentDocument.exists=true')) {
+                throw new Error('Task no longer exists');
+            }
         }
     };
 };
+
+async function digest(value: unknown): Promise<string> {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)));
+    return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function postTaskBrief(rest: FirestoreRest, params: TaskParams) {
+    if (!params.brief) return;
+    const channel = `boards/${params.boardId}/channels/${params.channelId}`;
+    const id = `brief-${params.taskId}`;
+    const stamp = { lastMessageAt: Date.now(), lastMessageAuthorId: params.author.id };
+    try {
+        await rest.create(`${channel}/messages`, {
+            boardId: params.boardId, channelId: params.channelId, authorId: params.author.id,
+            authorName: params.author.name, authorType: params.brief.authorType,
+            content: params.brief.content, mentions: parseMentions(params.brief.content), timestamp: stamp.lastMessageAt
+        }, id);
+    } catch (error) {
+        if (!await rest.get(`${channel}/messages/${id}`)) throw error;
+        return;
+    }
+    await Promise.allSettled([channel, `boards/${params.boardId}`].map(path =>
+        rest.update(path, stamp, 'currentDocument.exists=true')));
+}
 
 type Json = (body: unknown, status: number) => Response;
 
@@ -180,36 +211,59 @@ export const handleTaskStart = async (
 
     // Read as the caller: the board's rules answer "is this person a member".
     const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
+    const grant = await asCaller.get(`entitlements/${uid}`);
+    const expiresAt = grant?.data.proUntilMs;
+    if (typeof expiresAt !== 'number' || expiresAt <= Date.now()) {
+        return json({ error: 'Neon Pro is required' }, 403);
+    }
     const board = await asCaller.get(`boards/${boardId}`).catch(() => null);
     if (!board) return json({ error: 'Board not found or you are not a member' }, 403);
 
     const members: BoardMember[] = board.data.members || [];
     const bots = members.filter(m => isBot(m) && (!Array.isArray(botIds) || botIds.includes(m.id)));
-    if (bots.length === 0) return json({ error: 'No bots selected' }, 400);
 
-    const taskId = crypto.randomUUID();
+    const operation = body.operationId ?? crypto.randomUUID(); // Older clients submit once without a key.
+    if (typeof operation !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(operation)) {
+        return json({ error: 'Invalid operation id' }, 400);
+    }
+    const taskId = await digest([uid, boardId, operation]);
     const maxSteps = Math.min(Math.max(Number(body.maxSteps) || 4, 1), MAX_ORCHESTRATED_STEPS);
     const toolPolicy = body.toolPolicy === 'off' ? 'off' : 'auto';
     const authorName = String(body.authorName || 'User').slice(0, 60);
-    const now = Date.now();
+    const text = String(task).slice(0, 2000);
+    const intent = await digest([channelId, text, maxSteps, toolPolicy, Array.isArray(botIds) ? [...botIds].sort() : null,
+        body.settings?.apiBaseUrl, body.settings?.openRouterModel, body.settings?.memoryModel, body.settings?.embeddingModel]);
+    const path = taskPath(boardId, taskId);
+    let record = await asCaller.get(path);
+    if (!record) {
+        if (!bots.length) return json({ error: 'No bots selected' }, 400);
+        const now = Date.now();
+        try {
+            await asCaller.create(`boards/${boardId}/tasks`, {
+                status: 'unconfirmed', phase: 'planning', intent, task: text, channelId,
+                startedBy: uid, startedByName: authorName, bots: bots.map(b => b.name),
+                progress: 0, step: 0, totalSteps: maxSteps, createdAt: now, updatedAt: now
+            }, taskId);
+        } catch (error) {
+            // Another request may have reserved it, or we may have lost the reply.
+            record = await asCaller.get(path);
+            if (!record) throw error;
+        }
+        record ??= await asCaller.get(path);
+    }
+    if (!record) return json({ error: 'Task reservation unavailable' }, 503);
+    if (record.data.startedBy !== uid || record.data.intent !== intent) {
+        return json({ error: 'Operation id already belongs to another request' }, 409);
+    }
+    if (record.data.status !== 'unconfirmed') return json({ taskId }, 200);
+    if (board.data.deleting || record.data.cancelRequested) return json({ error: 'Task is being removed or stopped' }, 409);
 
-    await asCaller.create(`boards/${boardId}/tasks`, {
-        status: 'queued',
-        phase: 'planning',
-        task: String(task).slice(0, 2000),
-        channelId,
-        startedBy: uid,
-        startedByName: authorName,
-        bots: bots.map(b => b.name),
-        progress: 0,
-        step: 0,
-        totalSteps: maxSteps,
-        createdAt: now,
-        updatedAt: now
-    }, taskId);
-
+    if (!bots.length) return json({ error: 'No bots selected' }, 400);
     const params: TaskParams = {
         taskId, boardId, channelId,
+        ...(typeof body.brief === 'string' ? { brief: {
+            content: body.brief.slice(0, 4000), authorType: body.authorType === 'agent' ? 'agent' as const : 'human' as const
+        } } : {}),
         channelName: String(channelName || 'general'),
         task: String(task).slice(0, 2000),
         maxSteps, toolPolicy, bots,
@@ -225,11 +279,24 @@ export const handleTaskStart = async (
     };
 
     // Kept briefly: the instance stores its parameters, sealed secrets included.
-    await env.AGENT_TASKS.create({
-        id: taskId,
-        params,
-        retention: { successRetention: '1 day', errorRetention: '3 days' }
-    });
+    try {
+        await env.AGENT_TASKS.create({
+            id: taskId, params, retention: { successRetention: '1 day', errorRetention: '3 days' }
+        });
+    } catch {
+        // Duplicate creation and a lost response can both mean the workflow exists.
+        const instance = await env.AGENT_TASKS.get(taskId).then(handle => handle.status()).catch(() => null);
+        if (!instance || instance.status === 'unknown') {
+            return json({ error: 'Запуск не подтверждён. Повторите отправку этой задачи.' }, 503);
+        }
+        if (['errored', 'terminated', 'complete'].includes(instance.status)) {
+            const status = instance.status === 'complete' ? 'done' : instance.status === 'terminated' ? 'stopped' : 'failed';
+            await asCaller.update(path, { status, phase: 'done', updatedAt: Date.now() }, `currentDocument.updateTime=${record.updateTime}`);
+            return json({ taskId }, 200);
+        }
+    }
+    // A fast workflow may already have written running or done. Never rewind it.
+    await asCaller.update(path, { status: 'queued', updatedAt: Date.now() }, `currentDocument.updateTime=${record.updateTime}`);
 
     return json({ taskId }, 200);
 };

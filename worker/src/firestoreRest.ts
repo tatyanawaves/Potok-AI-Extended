@@ -102,7 +102,7 @@ const idOf = (name: string) => name.split('/').pop()!;
 export class FirestoreRest {
     private base: string;
 
-    constructor(private config: FirestoreConfig, private tokens: TokenSource) {
+    constructor(config: Pick<FirestoreConfig, 'projectId' | 'firestoreEmulatorHost'>, private tokens: Pick<TokenSource, 'get'>) {
         const origin = config.firestoreEmulatorHost
             ? `http://${config.firestoreEmulatorHost}`
             : 'https://firestore.googleapis.com';
@@ -177,7 +177,7 @@ export class FirestoreRest {
 
 export const restAgentStore = (
     rest: FirestoreRest,
-    options: { toolToken: (url: string) => Promise<string | undefined> }
+    options: { callerId: string; mcp: AgentStore['mcp'] }
 ): AgentStore => {
     const summaryPath = (b: string, c: string) => `boards/${b}/channels/${c}/memory/summary`;
     let notesCache: { boardId: string, at: number, notes: MemoryNote[] } | null = null;
@@ -209,16 +209,19 @@ export const restAgentStore = (
 
         async postMessage(message) {
             const timestamp = Date.now();
+            const board = message.authorId === options.callerId ? null : await rest.get(`boards/${message.boardId}`);
+            const botIndex = board?.data.members.findIndex((member: { id: string }) => member.id === message.authorId);
             await rest.create(`boards/${message.boardId}/channels/${message.channelId}/messages`, {
                 ...message,
+                ...(botIndex === undefined ? {} : { botIndex }),
                 mentions: parseMentions(message.content),
                 timestamp
             });
             // Stamps for unread dots; best effort, as in the browser.
             const stamp = { lastMessageAt: timestamp, lastMessageAuthorId: message.authorId };
             await Promise.all([
-                rest.update(`boards/${message.boardId}/channels/${message.channelId}`, stamp),
-                rest.update(`boards/${message.boardId}`, stamp)
+                rest.update(`boards/${message.boardId}/channels/${message.channelId}`, stamp, 'currentDocument.exists=true'),
+                rest.update(`boards/${message.boardId}`, stamp, 'currentDocument.exists=true')
             ]).catch(() => { });
         },
 
@@ -243,6 +246,6 @@ export const restAgentStore = (
             await rest.update(`boards/${boardId}/notes/${noteId}`, { embedding, embeddingModel: model });
         },
 
-        toolToken: options.toolToken
+        mcp: options.mcp
     };
 };

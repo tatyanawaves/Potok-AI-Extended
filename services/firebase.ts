@@ -1,6 +1,6 @@
 
 import { initializeApp } from 'firebase/app';
-import { getFirestore, connectFirestoreEmulator, collection, addDoc, query, where, onSnapshot, orderBy, limit, doc, updateDoc, getDoc, setDoc, getDocs, increment, arrayUnion, arrayRemove, deleteDoc } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, collection, addDoc, query, where, onSnapshot, orderBy, limit, documentId, startAfter, doc, updateDoc, getDoc, setDoc, getDocs, increment, arrayUnion, runTransaction, deleteDoc } from 'firebase/firestore';
 import { getAuth, connectAuthEmulator, GoogleAuthProvider, TwitterAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { getAnalytics } from "firebase/analytics";
 
@@ -243,27 +243,33 @@ export const getUserProfileByName = async (name: string): Promise<Record<string,
     return null;
 };
 
-/**
- * Finds profiles by name.
- *
- * Filtered in the client rather than with a Firestore range query: those are
- * case-sensitive and would miss "neo" for "Neo". The network is small enough
- * that fetching a page and filtering here is both correct and cheap; past a
- * few thousand profiles this needs a lowercased field to query on instead.
- */
+/** Search all pages so substring matching also covers profiles created before any search index. */
 export const searchProfiles = async (
     term: string,
-    excludeUid?: string
+    excludeUid?: string,
+    signal?: AbortSignal
 ): Promise<Array<Record<string, any>>> => {
-    const snapshot = await getDocs(query(usersRef, limit(200)));
     const needle = term.trim().toLowerCase();
-
-    return snapshot.docs
-        .map(d => ({ ...d.data(), uid: d.id }) as Record<string, any>)
-        .filter(profile => profile.agentName && profile.uid !== excludeUid)
-        .filter(profile => !needle || String(profile.agentName).toLowerCase().includes(needle))
-        .sort((a, b) => String(a.agentName).localeCompare(String(b.agentName)))
-        .slice(0, 30);
+    const pageSize = 200;
+    const directory = query(usersRef, orderBy(documentId()), limit(pageSize));
+    const matches: Array<Record<string, any>> = [];
+    let nextPage = directory;
+    while (true) {
+        signal?.throwIfAborted();
+        const snapshot = await getDocs(nextPage);
+        signal?.throwIfAborted();
+        for (const profile of snapshot.docs) {
+            const data = profile.data();
+            if (profile.id === excludeUid || !data.agentName) continue;
+            if (String(data.agentName).toLowerCase().includes(needle)) {
+                matches.push({ ...data, uid: profile.id });
+            }
+        }
+        matches.sort((a, b) => String(a.agentName).localeCompare(String(b.agentName)));
+        matches.length = Math.min(matches.length, 30);
+        if (snapshot.size < pageSize) return matches;
+        nextPage = query(directory, startAfter(snapshot.docs[snapshot.size - 1]));
+    }
 };
 
 /**
@@ -296,7 +302,8 @@ export const addComment = async (postId: string, commentData: any) => {
         timestamp: Date.now(),
         likes: 0,
         likedBy: [],
-        ...commentData
+        ...commentData,
+        authorId: auth.currentUser?.uid
     };
 
     // Remove undefined fields (like parentId for root comments)
@@ -319,87 +326,43 @@ export const addComment = async (postId: string, commentData: any) => {
     }
 };
 
-export const deleteComment = async (postId: string, commentId: string) => {
-    console.log(`[Firebase] Deleting comment ${commentId} from post ${postId}`);
-    const postRef = doc(db, 'posts', postId);
-
-    try {
-        const postSnap = await getDoc(postRef);
-        if (postSnap.exists()) {
-            const post = postSnap.data();
-            const comments = post.comments || [];
-            const updatedComments = comments.filter((c: any) => c.id !== commentId);
-
-            await updateDoc(postRef, {
-                comments: updatedComments
-            });
-            console.log(`[Firebase] Comment ${commentId} deleted successfully.`);
-        }
-    } catch (error) {
-        console.error(`[Firebase] Error deleting comment ${commentId}:`, error);
-        throw error;
-    }
+const toggledReaction = (item: { likedBy?: string[]; likes?: number }, uid: string) => {
+    const previous = item.likedBy || [];
+    const remove = previous.includes(uid);
+    return {
+        likedBy: remove ? previous.filter(id => id !== uid) : [...previous, uid],
+        likes: (item.likes || 0) + (remove ? -1 : 1)
+    };
 };
 
-export const toggleCommentLike = async (postId: string, commentId: string, userId: string) => {
-    console.log(`[Firebase] Toggling like for comment: ${commentId} in post: ${postId} by user: ${userId}`);
-    const postRef = doc(db, 'posts', postId);
-
-    try {
-        const postSnap = await getDoc(postRef);
-        if (postSnap.exists()) {
-            const post = postSnap.data();
-            const comments = post.comments || [];
-            const updatedComments = comments.map((c: any) => {
-                if (c.id === commentId) {
-                    const likedBy = c.likedBy || [];
-                    const isLiked = likedBy.includes(userId);
-                    return {
-                        ...c,
-                        likes: (c.likes || 0) + (isLiked ? -1 : 1),
-                        likedBy: isLiked ? likedBy.filter((id: string) => id !== userId) : [...likedBy, userId]
-                    };
-                }
-                return c;
-            });
-
-            await updateDoc(postRef, {
-                comments: updatedComments
-            });
-            console.log(`[Firebase] Comment like toggled successfully.`);
-        }
-    } catch (error) {
-        console.error(`[Firebase] Error toggling comment like:`, error);
-        throw error;
-    }
-};
-
-export const toggleLike = async (postId: string, userId: string) => {
-    console.log(`[Firebase] Toggling like for post: ${postId} by user: ${userId}`);
-    const postRef = doc(db, 'posts', postId);
-    
-    try {
-        const postSnap = await getDoc(postRef);
-
-        if (postSnap.exists()) {
-            const post = postSnap.data();
-            const likedBy = post.likedBy || [];
-            const isLiked = likedBy.includes(userId);
-
-            await updateDoc(postRef, {
-                likes: increment(isLiked ? -1 : 1),
-                likedBy: isLiked ? arrayRemove(userId) : arrayUnion(userId)
-            });
-            console.log(`[Firebase] Like toggled successfully for ${postId}. New state: ${!isLiked}`);
+const updateComment = (postId: string, commentId: string, likeBy?: string) =>
+    runTransaction(db, async transaction => {
+        const ref = doc(db, 'posts', postId);
+        const post = await transaction.get(ref);
+        const comments = [...(post.data()?.comments || [])];
+        const index = comments.findIndex(comment => comment.id === commentId);
+        if (index < 0) return;
+        if (likeBy !== undefined) {
+            comments[index] = { ...comments[index], ...toggledReaction(comments[index], likeBy) };
         } else {
-            console.error(`[Firebase] Post ${postId} does not exist`);
-            throw new Error("Пост не найден в базе данных");
+            comments.splice(index, 1);
         }
-    } catch (error) {
-        console.error(`[Firebase] Error toggling like for ${postId}:`, error);
-        throw error;
-    }
-};
+        transaction.update(ref, { comments, commentIndex: index });
+    });
+
+export const deleteComment = (postId: string, commentId: string) =>
+    updateComment(postId, commentId);
+
+export const toggleCommentLike = (postId: string, commentId: string, userId: string) =>
+    updateComment(postId, commentId, userId);
+
+export const toggleLike = (postId: string, userId: string) =>
+    runTransaction(db, async transaction => {
+        const ref = doc(db, 'posts', postId);
+        const post = await transaction.get(ref);
+        if (!post.exists()) throw new Error('Post not found');
+        transaction.update(ref, toggledReaction(post.data(), userId));
+    });
 
 export const deletePost = async (postId: string) => {
     console.log(`[Firebase] Attempting to delete post: ${postId}`);

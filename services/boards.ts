@@ -1,10 +1,12 @@
+import { watchHistory, type HistoryListener } from './messageHistory';
 import {
     collection, addDoc, query, where, onSnapshot, limit, orderBy,
     doc, updateDoc, getDoc, getDocs, deleteDoc, arrayUnion, arrayRemove
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { isBot, parseMentions } from './mentions';
-import { deleteAttachments } from './attachments';
+import { purgeStoredFiles, removeAttachments } from './attachments';
+import { purgeBoardData } from './boardCleanup';
 import { Board, BoardChannel, BoardMember, BoardMessage } from '../types';
 
 /**
@@ -80,24 +82,8 @@ export const getBoard = async (boardId: string): Promise<Board | null> => {
     return snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as Board) : null;
 };
 
-export const deleteBoard = async (boardId: string) => {
-    const channels = await getDocs(channelsRefFor(boardId));
-
-    for (const channelDoc of channels.docs) {
-        const messages = await getDocs(messagesRefFor(boardId, channelDoc.id));
-
-        // Attachment keys live only on the messages, so the files have to go
-        // before the documents naming them do.
-        await deleteAttachments(
-            messages.docs.flatMap(m => (m.data() as BoardMessage).attachments || [])
-        );
-
-        await Promise.all(messages.docs.map(m => deleteDoc(m.ref)));
-        await deleteDoc(channelDoc.ref);
-    }
-
-    await deleteDoc(doc(db, 'boards', boardId));
-};
+export const deleteBoard = (boardId: string) =>
+    purgeBoardData(db, boardId, undefined, removeAttachments, purgeStoredFiles);
 
 // --- Members ---
 
@@ -238,37 +224,17 @@ export const subscribeToChannels = (boardId: string, callback: (channels: BoardC
     });
 };
 
-export const deleteChannel = async (boardId: string, channelId: string) => {
-    const messages = await getDocs(messagesRefFor(boardId, channelId));
-
-    await deleteAttachments(
-        messages.docs.flatMap(m => (m.data() as BoardMessage).attachments || [])
-    );
-
-    await Promise.all(messages.docs.map(m => deleteDoc(m.ref)));
-    await deleteDoc(doc(db, 'boards', boardId, 'channels', channelId));
-};
+export const deleteChannel = (boardId: string, channelId: string) =>
+    purgeBoardData(db, boardId, channelId, removeAttachments, purgeStoredFiles);
 
 // --- Messages ---
 
 export const subscribeToMessages = (
     boardId: string,
     channelId: string,
-    callback: (messages: BoardMessage[]) => void
-) => {
-    // Newest first, then flipped: a bare limit() returns documents in id
-    // order, which for random ids is no order at all — past the limit a
-    // channel showed an arbitrary 200 messages and hid the latest ones.
-    const q = query(messagesRefFor(boardId, channelId), orderBy('timestamp', 'desc'), limit(MESSAGE_WINDOW));
-
-    return onSnapshot(q, (snapshot) => {
-        const messages = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as BoardMessage[];
-        messages.reverse();
-        callback(messages);
-    }, (error) => {
-        console.error('[Boards] Message subscription error:', error);
-    });
-};
+    callback: HistoryListener<BoardMessage>,
+    failed = () => console.error('Message subscription failed')
+) => watchHistory(messagesRefFor(boardId, channelId), MESSAGE_WINDOW, callback, failed);
 
 export const sendMessage = async (message: Omit<BoardMessage, 'id' | 'timestamp' | 'mentions'>) => {
     const payload: any = {
@@ -281,6 +247,10 @@ export const sendMessage = async (message: Omit<BoardMessage, 'id' | 'timestamp'
         if (payload[key] === undefined) delete payload[key];
     });
 
+    if (message.authorId !== auth.currentUser?.uid) {
+        const board = await getBoard(message.boardId);
+        payload.botIndex = board?.members.findIndex(member => member.id === message.authorId && isBot(member)) ?? -1;
+    }
     const created = await addDoc(messagesRefFor(message.boardId, message.channelId), payload);
 
     // Stamped on the channel and the board so unread dots cost no extra reads.

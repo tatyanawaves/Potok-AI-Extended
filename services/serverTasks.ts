@@ -1,3 +1,5 @@
+import type { User } from 'firebase/auth';
+import { readMcpTokens } from './mcpCredentials';
 import { collection, onSnapshot, orderBy, limit, query } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { AISettings } from '../types';
@@ -20,7 +22,7 @@ export const serverTasksAvailable = (): boolean => Boolean(TASKS_URL);
 
 export interface ServerTask {
     id: string;
-    status: 'queued' | 'running' | 'done' | 'stopped' | 'failed';
+    status: 'unconfirmed' | 'queued' | 'running' | 'done' | 'stopped' | 'failed';
     phase: 'planning' | 'working' | 'checking' | 'waiting' | 'finishing' | 'done';
     /** While paused on a slow job: when it wakes up. */
     waitUntil?: number;
@@ -45,20 +47,23 @@ export const isActive = (task: ServerTask) => task.status === 'queued' || task.s
 /** A task that has said nothing for this long is probably gone. */
 export const STALE_AFTER_MS = 20 * 60_000;
 
-export const subscribeToTasks = (boardId: string, callback: (tasks: ServerTask[]) => void) =>
+export const subscribeToTasks = (boardId: string, callback: (tasks: ServerTask[], cached?: boolean) => void,
+    failed: (revoked: boolean) => void) =>
     onSnapshot(
         query(collection(db, 'boards', boardId, 'tasks'), orderBy('createdAt', 'desc'), limit(10)),
-        snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }) as ServerTask)),
-        () => callback([])
+        { includeMetadataChanges: true },
+        snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }) as ServerTask), snap.metadata.fromCache),
+        error => failed(error.code === 'permission-denied' || error.code === 'unauthenticated')
     );
 
-const post = async (path: string, body: unknown): Promise<any> => {
-    const user = auth.currentUser;
+const post = async (path: string, body: unknown, user = auth.currentUser): Promise<any> => {
     if (!user) throw new Error('Not signed in');
 
+    const token = await user.getIdToken();
+    if (auth.currentUser !== user) throw new Error('Аккаунт изменился. Запустите задачу снова.');
     const response = await fetch(`${TASKS_URL}${path}`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => ({}));
@@ -67,6 +72,7 @@ const post = async (path: string, body: unknown): Promise<any> => {
 };
 
 export interface StartTaskOptions {
+    brief: string;
     boardId: string;
     channelId: string;
     channelName: string;
@@ -77,15 +83,35 @@ export interface StartTaskOptions {
     settings: AISettings;
 }
 
-export const startServerTask = async (options: StartTaskOptions): Promise<string> => {
+const launches = new Map<string, Promise<string>>();
+
+export const startServerTask = (options: StartTaskOptions): Promise<string> => {
     const user = auth.currentUser;
-    if (!user) throw new Error('Not signed in');
+    if (!user) return Promise.reject(new Error('Not signed in'));
     const { settings } = options;
     if (!settings.openRouterKey || settings.openRouterKey === 'google-auth') {
-        throw new Error('Нужен ключ API в настройках — задача пойдёт на нём');
+        return Promise.reject(new Error('Нужен ключ API в настройках — задача пойдёт на нём'));
     }
+    const intent = JSON.stringify([user.uid, options.boardId, options.channelId, options.task,
+        [...options.botIds].sort(), options.maxSteps, options.toolPolicy, settings.apiBaseUrl,
+        settings.openRouterModel, settings.memoryModel, settings.embeddingModel]);
+    const pending = launches.get(intent);
+    if (pending) return pending;
+    const sent = submitLaunch(options, intent, user).finally(() => launches.delete(intent));
+    launches.set(intent, sent);
+    return sent;
+};
+
+async function submitLaunch(options: StartTaskOptions, intent: string, user: User): Promise<string> {
+    const { settings } = options;
+    // Only a digest and an operation id survive reload. Fetch fresh credentials on retry.
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(intent));
+    const key = 'potok.task.start.' + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+    const operationId = sessionStorage.getItem(key) || crypto.randomUUID();
+    sessionStorage.setItem(key, operationId);
 
     const { taskId } = await post('/tasks/start', {
+        operationId, brief: options.brief, authorType: settings.userType,
         boardId: options.boardId,
         channelId: options.channelId,
         channelName: options.channelName,
@@ -102,10 +128,12 @@ export const startServerTask = async (options: StartTaskOptions): Promise<string
         },
         apiKey: settings.openRouterKey,
         refreshToken: user.refreshToken,
-        mcpTokens: settings.mcpTokens || {}
-    });
+        mcpTokens: readMcpTokens(user.uid)
+    }, user);
+    if (typeof taskId !== 'string' || !taskId) throw new Error('Сервер не подтвердил запуск. Повторите отправку.');
+    if (sessionStorage.getItem(key) === operationId) sessionStorage.removeItem(key);
     return taskId;
-};
+}
 
 export const cancelServerTask = (boardId: string, taskId: string): Promise<void> =>
     post('/tasks/cancel', { boardId, taskId });

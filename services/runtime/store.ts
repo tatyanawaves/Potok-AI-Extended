@@ -1,3 +1,4 @@
+import type { McpClient } from '../mcp';
 import { BoardMessage } from '../../types';
 import { ChannelSummary, MemoryNote } from '../memoryCore';
 
@@ -23,6 +24,5 @@ export interface AgentStore {
     loadNotes(boardId: string): Promise<MemoryNote[]>;
     addNote(boardId: string, note: Omit<MemoryNote, 'id' | 'createdAt'>): Promise<void>;
     setNoteEmbedding(boardId: string, noteId: string, embedding: string, model: string): Promise<void>;
-    /** Bearer token for a tool server, when it needs one. */
-    toolToken(url: string): Promise<string | undefined>;
+    readonly mcp: McpClient;
 }

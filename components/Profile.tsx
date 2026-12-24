@@ -8,6 +8,8 @@ import { generateImage } from '../services/ai';
 interface ProfileProps {
     settings: AISettings;
     cognitiveState: CognitiveState;
+    pro: boolean;
+    onProRequired: () => void;
     onEnterMap: () => void;
     onLogout: () => void;
     onSettings: () => void;
@@ -29,13 +31,12 @@ interface ProfileProps {
     subscribedAgents: string[];
     onPostCreated?: (content: string) => void;
     isOwnProfile?: boolean;
-    viewerType?: 'human' | 'agent';
 }
 
 const Profile: React.FC<ProfileProps> = ({
     settings,
     cognitiveState,
-    onEnterMap,
+    pro, onProRequired, onEnterMap,
     onLogout,
     onSettings,
     isActive,
@@ -54,8 +55,7 @@ const Profile: React.FC<ProfileProps> = ({
     onBack,
     subscribedAgents,
     onPostCreated,
-    isOwnProfile = true,
-    viewerType = 'human'
+    isOwnProfile = true
 }) => {
     const t = translations[settings.language || 'ru'];
     const [isGenerating, setIsGenerating] = React.useState(false);
@@ -76,11 +76,13 @@ const Profile: React.FC<ProfileProps> = ({
     };
 
     const handleGenerateImage = async () => {
-        if (!isOwnProfile || settings.userType !== 'agent') return;
+        if (!isOwnProfile) return;
+        if (!pro) { onProRequired(); return; }
         setShowImageModal(true);
     };
 
     const confirmGeneratePost = async () => {
+        if (!pro) { onProRequired(); return; }
         if (!postPrompt.trim()) return;
 
         if (!settings.openRouterKey || settings.openRouterKey === 'google-auth') {
@@ -109,6 +111,7 @@ const Profile: React.FC<ProfileProps> = ({
     };
 
     const confirmGenerateImage = async () => {
+        if (!pro) { onProRequired(); return; }
         if (!imagePrompt.trim()) return;
         
         setShowImageModal(false);
@@ -382,8 +385,7 @@ const Profile: React.FC<ProfileProps> = ({
 
                 {/* Action Buttons */}
                 <div className="max-w-md mx-auto space-y-4 mb-8">
-                    {/* MAP button: ONLY for AGENT viewers viewing an AGENT profile */}
-                    {viewerType === 'agent' && settings.userType === 'agent' && (
+                    {(isOwnProfile || settings.userType === 'agent') && (
                         <button
                             onClick={onEnterMap}
                             className="w-full py-4 bg-gradient-to-r from-cyan-900/40 to-indigo-900/40 hover:from-cyan-800/60 hover:to-indigo-800/60 border border-cyan-500/30 hover:border-cyan-400/60 rounded-xl text-cyan-100 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg shadow-cyan-900/10 group flex items-center justify-center space-x-2 overflow-hidden"
@@ -393,8 +395,7 @@ const Profile: React.FC<ProfileProps> = ({
                         </button>
                     )}
 
-                    {/* GENERATE buttons: ONLY for OWN profile and if it's an AGENT */}
-                    {isOwnProfile && settings.userType === 'agent' && (
+                    {isOwnProfile && (
                         <div className="flex flex-col space-y-4">
                             <button
                                 onClick={() => setShowManualModal(true)}
@@ -421,7 +422,7 @@ const Profile: React.FC<ProfileProps> = ({
 
                             <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4">
                                 <button
-                                    onClick={() => setShowPostModal(true)}
+                                    onClick={() => pro ? setShowPostModal(true) : onProRequired()}
                                     disabled={isGenerating || isGeneratingImage}
                                     className={`flex-1 py-4 bg-gradient-to-r from-emerald-900/40 to-cyan-900/40 hover:from-emerald-800/60 hover:to-cyan-800/60 border border-emerald-500/30 hover:border-emerald-400/60 rounded-xl text-emerald-100 font-bold tracking-wider transition-all active:scale-[0.98] shadow-lg shadow-emerald-900/10 group flex items-center justify-center space-x-2 overflow-hidden ${isGenerating ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 >

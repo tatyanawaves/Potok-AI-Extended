@@ -13,7 +13,7 @@
 
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { startRun, iterate, finishRun, type RunState } from '../../services/runtime/orchestrate';
-import { openRuntime, type TaskParams } from './agentTasks';
+import { openRuntime, postTaskBrief, type TaskParams } from './agentTasks';
 import worker, { type Env } from './index';
 
 /** Upper bound on waves, far above what MAX_ORCHESTRATED_STEPS allows. */
@@ -29,9 +29,23 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, TaskParams> {
 
         const bookkeeping = { retries: { limit: 1, delay: '15 seconds' as const }, timeout: '15 minutes' as const };
 
+        // Check at durable boundaries. An owner clearing the channel needs a
+        // terminal status without a final report written into the locked scope.
+        const stopForCleanup = (label: string) => step.do(label, async () => {
+            if (!await rt.deleting()) return false;
+            await rt.setTask({ status: 'stopped', phase: 'done' });
+            return true;
+        });
+
         try {
+            if (await stopForCleanup('cleanup-before-start')) return { stopped: true };
             await step.do('start', async () => {
                 await rt.setTask({ status: 'running', phase: 'planning' });
+                return true;
+            });
+
+            if (params.brief) await step.do('brief', bookkeeping, async () => {
+                await postTaskBrief(rt.rest, params);
                 return true;
             });
 
@@ -52,6 +66,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, TaskParams> {
                     state = { ...state, sleepSeconds: 0 };
                 }
 
+                if (await stopForCleanup(`cleanup-before-wave-${wave}`)) return { stopped: true };
                 const current = state;
                 // Not retried: a wave posts messages, and a retry would post
                 // them twice. A bot's own failure is already posted as a reply.
@@ -74,6 +89,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, TaskParams> {
                 });
             }
 
+            if (await stopForCleanup('cleanup-before-report')) return { stopped: true };
             const final = state;
             await step.do('finishing', async () => {
                 await rt.setTask({ phase: 'finishing', progress: final.evaluation?.progress ?? 0 });

@@ -105,6 +105,7 @@ export interface AISymbol {
 }
 
 export interface Comment {
+  authorId?: string; // Older comments only stored a display name.
   id: string;
   parentId?: string; // ID of the comment this is replying to
   authorName: string;
@@ -202,6 +203,7 @@ export interface BoardMember {
 }
 
 export interface Board {
+  deleting?: boolean;
   id?: string;
   name: string;
   description?: string;
@@ -221,6 +223,7 @@ export interface Board {
 }
 
 export interface BoardChannel {
+  deleting?: boolean;
   id?: string;
   boardId: string;
   name: string;

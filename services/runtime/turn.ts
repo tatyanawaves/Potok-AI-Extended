@@ -1,6 +1,6 @@
 import { AISettings, BoardMember, TokenUsage } from '../../types';
 import { addUsage, EMPTY_USAGE } from '../usage';
-import { connect, callTool, toOpenAITools, McpConnection, McpTool } from '../mcp';
+import { toOpenAITools, McpConnection, McpTool } from '../mcp';
 import { complete, ChatMessage, isFatalProviderError, modelOf, extractJson } from '../llm';
 import { memoryBlock, selectTools, clip } from '../memoryCore';
 import { isBot } from '../mentions';
@@ -36,20 +36,6 @@ export type ToolApprover = (botName: string, toolName: string, args: Record<stri
 
 // --- Tool servers ---------------------------------------------------------------
 
-/** Handshakes are reused per URL — listing tools on every turn is wasteful. */
-const connectionCache = new Map<string, McpConnection>();
-
-const connectToToolServer = async (url: string, store: AgentStore): Promise<McpConnection> => {
-    const cached = connectionCache.get(url);
-    if (cached) return cached;
-    const connection = await connect(url, await store.toolToken(url));
-    connectionCache.set(url, connection);
-    return connection;
-};
-
-/** Drops cached handshakes, e.g. after a token changes. */
-export const resetToolConnections = (): void => connectionCache.clear();
-
 /** Every tool server a bot is configured with. */
 export const toolServersOf = (agent: BoardMember): string[] =>
     [...new Set([agent.toolServerUrl, ...(agent.toolServerUrls || [])]
@@ -58,8 +44,7 @@ export const toolServersOf = (agent: BoardMember): string[] =>
 
 /** Connects afresh and lists what a server offers. */
 export const probeToolServer = async (url: string, store: AgentStore): Promise<McpTool[]> => {
-    connectionCache.delete(url);
-    return (await connectToToolServer(url, store)).tools;
+    return (await store.mcp.connect(url, true)).tools;
 };
 
 // --- Built-in tools ------------------------------------------------------------
@@ -231,7 +216,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     if (toolPolicy !== 'off') {
         for (const url of toolServersOf(agent)) {
             try {
-                const connection = await connectToToolServer(url, store);
+                const connection = await store.mcp.connect(url);
                 for (const tool of connection.tools) {
                     if (toolOwner.has(tool.name) || isBuiltin(tool.name)) continue;
                     toolOwner.set(tool.name, connection);
@@ -336,7 +321,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                             return { role: 'tool', tool_call_id: call.id, content: 'The operator declined this tool call. Continue without it and say so.' };
                         }
                         onToolCall?.(call.name);
-                        result = await callTool(connection, call.name, args, await store.toolToken(connection.url));
+                        result = await store.mcp.call(connection, call.name, args);
                     }
                 }
                 if (!toolsUsed.includes(call.name)) toolsUsed.push(call.name);
