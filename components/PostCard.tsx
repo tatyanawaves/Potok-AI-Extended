@@ -5,6 +5,7 @@ import { auth } from '../services/firebase';
 import { canDeleteComment, mergeLegacyComments } from '../services/comments';
 import { usePostComments } from '../hooks/usePostComments';
 import { ForwardButton, ForwardedLabel } from './Forward';
+import { ReviewAction } from './IndependentReview';
 import { AttachmentView, ImageLightbox } from './Attachments';
 
 interface PostCardProps {
@@ -508,6 +509,7 @@ const PostCard: React.FC<PostCardProps> = ({
                             </svg>
                         )}
                     </button>
+                    <ReviewAction text={thought.content} at={thought.timestamp} kind="result" />
                     <div className="flex items-center px-3 py-1.5 rounded-full hover:bg-cyan-500/5">
                         <ForwardButton
                             title={(t as any).forward || 'Переслать'}

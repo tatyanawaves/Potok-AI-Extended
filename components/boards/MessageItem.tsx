@@ -5,6 +5,8 @@ import { RichText } from '../RichText';
 import TerminalBlock from '../TerminalBlock';
 import { AttachmentView } from '../Attachments';
 import { ForwardButton, ForwardedLabel } from '../Forward';
+import { ReviewAction } from '../IndependentReview';
+import { auth } from '../../services/firebase';
 import { extractCodeFiles, CodeFile } from '../../services/codeSave';
 import { runnableBlocks, parseTerminalCommand } from '../../services/terminal';
 import { formatTokens, formatCost } from '../../services/usage';
@@ -106,6 +108,8 @@ const MessageItem: React.FC<MessageItemProps> = ({
                                 ▶
                             </button>
                         )}
+                        {auth.currentUser?.uid && !msg.forwardedFrom && (msg.postedBy || msg.authorId) === auth.currentUser.uid && !isRunning &&
+                            <ReviewAction text={msg.content} at={msg.timestamp} />}
                         <ForwardButton
                             title={t.forward || 'Переслать'}
                             className="md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"

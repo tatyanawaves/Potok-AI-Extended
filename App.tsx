@@ -15,6 +15,7 @@ import { useMentionNotices } from './hooks/useMentionNotices';
 import { mentionLink } from './services/mentionNotifications';
 import Messages from './components/Messages';
 import { ForwardProvider } from './components/Forward';
+import { ReviewProvider, ReviewInboxButton } from './components/IndependentReview';
 import { LearningProvider, useLearning, Hint } from './components/Learning';
 import { finishOpenRouterLogin } from './services/openrouterAuth';
 import { generateSeedThought, generateNextThought, generatePostFromRequest, analyzeTextChunk, generateSelfReflection, DOCUMENT_ANALYSIS_MODEL } from './services/ai';
@@ -1208,6 +1209,7 @@ const App: React.FC = () => {
     <LearningProvider>
     <ConfirmProvider language={settings.language}>
     <ForwardProvider settings={settings} followedProfiles={followedProfiles}>
+    <ReviewProvider language={settings.language} contacts={followedProfiles}>
     <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col font-sans overflow-clip relative">
       {showSettings && <SettingsModal settings={settings} onSave={handleSaveSettings} onClose={() => setShowSettings(false)} />}
       {/* The row of section icons is wider than a phone. It scrolls sideways
@@ -1266,6 +1268,7 @@ const App: React.FC = () => {
           <button onClick={() => navigate('/profile')} className={`p-1 sm:p-1.5 md:p-2 rounded-lg transition-colors ${location.pathname === '/profile' ? 'text-indigo-400 bg-indigo-950/30' : 'text-slate-400 hover:text-white'}`} title={t.profile}>
             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
           </button>
+          <ReviewInboxButton />
           <button onClick={() => navigate('/messages')} className={`relative p-1 sm:p-1.5 md:p-2 rounded-lg transition-colors ${location.pathname === '/messages' ? 'text-cyan-400 bg-cyan-950/30' : 'text-slate-400 hover:text-white'}`} title={t.directMessages || 'Сообщения'}>
             {unread.messages && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-cyan-400 ring-2 ring-slate-950" />}
             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1648,6 +1651,7 @@ const App: React.FC = () => {
         </Routes>
       </main >
     </div >
+    </ReviewProvider>
     </ForwardProvider>
     </ConfirmProvider>
     </LearningProvider>
