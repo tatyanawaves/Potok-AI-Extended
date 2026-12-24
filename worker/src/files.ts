@@ -69,8 +69,10 @@ const safeName = (name: string): string => {
 export const keyFor = (conversationId: string, name: string): string =>
     `dm/${conversationId}/${crypto.randomUUID()}-${safeName(name)}`;
 
-export const boardKeyFor = (boardId: string, name: string): string =>
-    `board/${boardId}/${crypto.randomUUID()}-${safeName(name)}`;
+export const boardKeyFor = (boardId: string, name: string, channelId: string | null = null): string => {
+    const prefix = channelId ? `board/${boardId}/channels/${channelId}` : `board/${boardId}`;
+    return `${prefix}/${crypto.randomUUID()}-${safeName(name)}`;
+};
 
 /**
  * A file attached to a feed post: `feed/<uid>/…`. The feed is open to every
@@ -99,34 +101,6 @@ export const boardOfKey = (key: string): string | null => {
     const parts = key.split('/');
     if (parts.length < 3 || parts[0] !== 'board') return null;
     return parts[1] || null;
-};
-
-/**
- * Whether the caller belongs to a board, asked of Firestore as the caller.
- *
- * Passing the user's own ID token makes Firestore enforce the board's read
- * rule, which already restricts reads to members. That keeps this worker free
- * of any credential that could read data on its own behalf.
- *
- * `emulatorHost` is the local Firestore emulator (npm run dev:emulator); asked
- * of production instead, every test-mode upload was refused.
- */
-export const isBoardMember = async (
-    projectId: string,
-    boardId: string,
-    idToken: string,
-    emulatorHost?: string
-): Promise<boolean> => {
-    const origin = emulatorHost ? `http://${emulatorHost}` : 'https://firestore.googleapis.com';
-    const url =
-        `${origin}/v1/projects/${projectId}` +
-        `/databases/(default)/documents/boards/${encodeURIComponent(boardId)}`;
-
-    const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${idToken}` }
-    });
-
-    return response.ok;
 };
 
 export const putFile = async (

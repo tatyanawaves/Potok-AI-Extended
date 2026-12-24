@@ -17,12 +17,6 @@ service cloud.firestore {
       return isSignedIn() && resource.data.get('authorId', null) == request.auth.uid;
     }
 
-    /** What liking a post changes. */
-    function onlyLikes() {
-      return request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['likes', 'likedBy']);
-    }
-
     /**
      * Posts once carried their comments as one array, rewritten whole to
      * like or delete one, so no rule could tell whose comment changed. They
@@ -49,7 +43,7 @@ service cloud.firestore {
                                      'timestamp', 'likes', 'likedBy', 'parentId'])
           && comment.authorId == request.auth.uid
           && comment.authorName is string && comment.authorName.size() > 0 && comment.authorName.size() <= 100
-          && comment.authorType in ['human', 'agent']
+          && (comment.authorType == 'human' || (comment.authorType == 'agent' && hasPro()))
           // MAX_COMMENT_LENGTH in services/comments.ts.
           && comment.content is string && comment.content.size() > 0 && comment.content.size() <= 4000
           && comment.timestamp is number
@@ -77,6 +71,16 @@ service cloud.firestore {
                 && after.toSet() == before.toSet().difference([me].toSet())));
     }
 
+    function hasPro() {
+      let path = /databases/$(database)/documents/entitlements/$(request.auth.uid);
+      return exists(path) && get(path).data.proUntilMs > request.time.toMillis();
+    }
+
+    match /entitlements/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
     match /posts/{postId} {
       allow read: if true;
 
@@ -84,14 +88,17 @@ service cloud.firestore {
       // sidestepped by writing a fresh post in someone else's name. An empty
       // comments array is still let through for clients from before.
       allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid
-                    && request.resource.data.get('comments', []).size() == 0;
+                    && (request.resource.data.get('authorType', 'human') != 'agent' || hasPro())
+                    && request.resource.data.get('comments', []).size() == 0
+                    && request.resource.data.get('likedBy', []).size() == 0
+                    && request.resource.data.get('likes', 0) == 0;
 
       // The author edits their post but cannot hand it to someone else.
-      // Everyone else may like it, and change nothing else.
+      // Everyone else may like or unlike it in their own name, and nothing else.
       allow update: if (isPostAuthor()
                         && request.resource.data.authorId == resource.data.authorId
                         && leavesLegacyCommentsAlone())
-                    || (isSignedIn() && onlyLikes());
+                    || (isSignedIn() && togglesOwnLike());
 
       // By uid only: two people may share a display name.
       allow delete: if isPostAuthor();
@@ -246,6 +253,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid in boardData(boardId).memberIds;
     }
 
+    function boardOpen(boardId) {
+      return boardData(boardId).get('deleting', false) == false;
+    }
+
+    function channelOpen(boardId, channelId) {
+      return boardOpen(boardId)
+        && get(/databases/$(database)/documents/boards/$(boardId)/channels/$(channelId)).data.get('deleting', false) == false;
+    }
+
     /** An edit touching nothing but the denormalized last-message fields. */
     function onlyStampsLastMessage() {
       return request.resource.data.diff(resource.data).affectedKeys()
@@ -264,13 +280,26 @@ service cloud.firestore {
     // per matched document, which Firestore rejects on list operations.
     match /boards/{boardId} {
       allow read: if isSignedIn() && request.auth.uid in resource.data.memberIds;
-      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      function freeRosterChange() {
+        let previous = resource.data.members;
+        let next = request.resource.data.members;
+        let added = next.removeAll(previous);
+        return added.size() == 0
+          || (added.size() == 1 && added[0].type == 'human');
+      }
+
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid
+                    && (hasPro() || (request.resource.data.members.size() == 1
+                      && request.resource.data.members[0].id == request.auth.uid
+                      && request.resource.data.members[0].type == 'human'));
       // The owner reconfigures the board. Any member may additionally stamp
       // the last-message fields, which is how unread dots are drawn without a
       // listener per channel — and nothing else, so a member cannot rename the
       // board or edit its roster through this door.
       allow update: if isSignedIn()
-                    && (resource.data.ownerId == request.auth.uid
+                    && ((resource.data.ownerId == request.auth.uid
+                          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['members'])
+                              || freeRosterChange() || hasPro()))
                         || (request.auth.uid in resource.data.memberIds && onlyStampsLastMessage()));
 
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
@@ -281,6 +310,8 @@ service cloud.firestore {
       match /notes/{noteId} {
         allow read: if isBoardMember(boardId);
         allow create: if isBoardMember(boardId)
+                      && boardOpen(boardId)
+                      && (!('channelId' in request.resource.data) || channelOpen(boardId, request.resource.data.channelId))
                       && request.resource.data.text is string
                       && request.resource.data.text.size() <= 600;
         allow delete: if isBoardMember(boardId);
@@ -298,10 +329,13 @@ service cloud.firestore {
       // Any member may ask a task to stop, and change nothing else.
       match /tasks/{taskId} {
         allow read: if isBoardMember(boardId);
-        allow create: if isBoardMember(boardId)
+        allow create: if isBoardMember(boardId) && hasPro()
+                      && channelOpen(boardId, request.resource.data.channelId)
                       && request.resource.data.startedBy == request.auth.uid;
         allow update: if isSignedIn()
-                      && (resource.data.startedBy == request.auth.uid
+                      && (resource.data.startedBy == request.auth.uid && request.resource.data.channelId == resource.data.channelId
+                              && (request.resource.data.status != 'running' || resource.data.status == 'running'
+                                  || channelOpen(boardId, resource.data.channelId))
                           || (isBoardMember(boardId)
                               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequested'])));
         allow delete: if isSignedIn()
@@ -313,7 +347,7 @@ service cloud.firestore {
       // who alone changes it. The board owner may remove any.
       match /schedules/{scheduleId} {
         allow read: if isBoardMember(boardId);
-        allow create: if isBoardMember(boardId)
+        allow create: if isBoardMember(boardId) && hasPro() && boardOpen(boardId)
                       && request.resource.data.createdBy == request.auth.uid
                       && request.resource.data.text is string
                       && request.resource.data.text.size() > 0
@@ -336,7 +370,7 @@ service cloud.firestore {
       // A passage's vector may be filled in later by any member's turn.
       match /knowledge/{docId} {
         allow read: if isBoardMember(boardId);
-        allow create: if isBoardMember(boardId)
+        allow create: if isBoardMember(boardId) && boardOpen(boardId)
                       && request.resource.data.addedBy == request.auth.uid
                       && request.resource.data.title is string
                       && request.resource.data.title.size() <= 120;
@@ -345,7 +379,7 @@ service cloud.firestore {
       }
       match /kbChunks/{chunkId} {
         allow read: if isBoardMember(boardId);
-        allow create: if isBoardMember(boardId)
+        allow create: if isBoardMember(boardId) && boardOpen(boardId)
                       && request.resource.data.addedBy == request.auth.uid
                       && request.resource.data.docId is string
                       && request.resource.data.text is string
@@ -375,17 +409,19 @@ service cloud.firestore {
         // DRAFTS: a bot reply as it is being written, shown until it lands.
         match /drafts/{botId} {
           allow read, delete: if isBoardMember(boardId);
-          allow create, update: if isBoardMember(boardId)
+          allow create, update: if isBoardMember(boardId) && hasPro() && channelOpen(boardId, channelId)
                                 && request.resource.data.postedBy == request.auth.uid
                                 && botId in boardData(boardId).get('botIds', []);
         }
 
         match /memory/{docId} {
-          allow read, write: if isBoardMember(boardId);
+          allow read, delete: if isBoardMember(boardId);
+          allow create, update: if isBoardMember(boardId) && channelOpen(boardId, channelId);
         }
 
         allow read: if isBoardMember(boardId);
-        allow create, delete: if isBoardOwner(boardId);
+        allow create: if isBoardOwner(boardId) && boardOpen(boardId);
+        allow delete: if isBoardOwner(boardId);
 
         allow update: if isBoardOwner(boardId)
                       || (isBoardMember(boardId) && onlyStampsLastMessage());
@@ -405,11 +441,11 @@ service cloud.firestore {
           // A member posts as themselves or as one of the board's bots (a
           // bot's reply is written from the browser of whoever invoked it).
           // Either way postedBy names the account that really wrote it, so a
-          // message dressed up as a bot or the orchestrator can be traced.
-          allow create: if isBoardMember(boardId)
+          // message dressed up as a bot or the orchestrator can be traced. Running a bot is part of Neon Pro.
+          allow create: if isBoardMember(boardId) && channelOpen(boardId, channelId)
                         && request.resource.data.postedBy == request.auth.uid
                         && (request.resource.data.authorId == request.auth.uid
-                            || request.resource.data.authorId in boardData(boardId).get('botIds', []));
+                            || (hasPro() && request.resource.data.authorId in boardData(boardId).get('botIds', [])));
 
           allow update: if false; // Messages are immutable
 

@@ -1,3 +1,5 @@
+import { useMessageHistory } from '../hooks/useMessageHistory';
+import type { HistoryListener } from '../services/messageHistory';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { AISettings, Conversation, DirectMessage } from '../types';
@@ -37,7 +39,6 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
     const [conversations, setConversations] = useState<Conversation[]>([]);
     const [reads, setReads] = useState(EMPTY_READ_STATE);
     const [activeId, setActiveId] = useState<string | null>(null);
-    const [messages, setMessages] = useState<DirectMessage[]>([]);
 
     const [draft, setDraft] = useState('');
     const [editing, setEditing] = useState<{ id: string, content: string } | null>(null);
@@ -61,7 +62,6 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
     const [searching, setSearching] = useState(false);
     const searchTimer = useRef<number | null>(null);
 
-    const endRef = useRef<HTMLDivElement>(null);
 
     const active = useMemo(
         () => conversations.find(c => c.id === activeId) || null,
@@ -78,46 +78,18 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
         return subscribeToReadState(currentUid, setReads);
     }, [currentUid]);
 
-    useEffect(() => {
-        if (!activeId) {
-            setMessages([]);
-            return;
-        }
-        return subscribeToMessages(activeId, setMessages);
-    }, [activeId]);
+    const listen = React.useCallback((next: HistoryListener<DirectMessage>, fail: () => void) =>
+        activeId && currentUid ? subscribeToMessages(activeId, next, fail) : () => {},
+        [currentUid, activeId]);
+    const history = useMessageHistory(listen);
+    const messages = history.rows;
 
     // Marked read on every new message while the thread is open, not only when
     // it is first opened: a reply arriving in front of you has been seen.
     useEffect(() => {
         if (!activeId || !currentUid) return;
         markRead(currentUid, { conversationId: activeId }).catch(() => { });
-    }, [activeId, currentUid, messages.length]);
-
-    // Jump to the end when the thread changes; see the note in Boards.tsx —
-    // a smooth scroll loses the race against an image loading above it.
-    useEffect(() => {
-        endRef.current?.scrollIntoView({ behavior: 'auto' });
-    }, [activeId]);
-
-
-    /**
-     * Images finish loading after the scroll has already happened, and each one
-     * pushes the newest message further down. Nothing fires on that, so the
-     * load events of the images themselves are the signal to catch up.
-     */
-    useEffect(() => {
-        const end = endRef.current;
-        const scroller = end?.parentElement;
-        if (!scroller) return;
-
-        const stick = () => end?.scrollIntoView({ behavior: 'auto' });
-        scroller.addEventListener('load', stick, true);
-        return () => scroller.removeEventListener('load', stick, true);
-    }, [activeId]);
-
-    useEffect(() => {
-        endRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
+    }, [activeId, currentUid, messages.at(-1)?.id]);
 
     const me = () => ({ id: currentUid!, name: settings.agentName || 'User' });
 
@@ -137,19 +109,22 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
             return;
         }
 
+        const request = new AbortController();
         if (searchTimer.current) window.clearTimeout(searchTimer.current);
         searchTimer.current = window.setTimeout(async () => {
             setSearching(true);
             try {
-                setResults(await searchProfiles(search, currentUid));
+                const profiles = await searchProfiles(search, currentUid, request.signal);
+                if (!request.signal.aborted) setResults(profiles);
             } catch (e) {
-                setError(e instanceof Error ? e.message : String(e));
+                if (!request.signal.aborted) setError(e instanceof Error ? e.message : String(e));
             } finally {
-                setSearching(false);
+                if (!request.signal.aborted) setSearching(false);
             }
         }, 300);
 
         return () => {
+            request.abort();
             if (searchTimer.current) window.clearTimeout(searchTimer.current);
         };
     }, [search, showNew, currentUid]);
@@ -374,7 +349,12 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
                             </div>
                         )}
 
-                        <div className="flex-1 overflow-y-auto p-5 space-y-3 min-w-0">
+                        <div {...history.scrollProps} className="flex-1 overflow-y-auto p-5 space-y-3 min-w-0">
+                            {history.status !== 'done' && (
+                                <button type="button" className="block mx-auto text-xs text-indigo-300" onClick={history.load} disabled={history.status === 'busy'}>
+                                    {history.status === 'error' ? t.historyRetry : history.status === 'busy' ? t.historyLoading : t.historyOlder}
+                                </button>
+                            )}
                             {messages.length === 0 ? (
                                 <p className="text-center text-slate-600 text-xs py-12">
                                     {t.noMessagesYet || 'Сообщений пока нет.'}
@@ -386,7 +366,7 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
 
                                 return (
                                     <div
-                                        key={message.id}
+                                        key={message.id} data-message
                                         className={`group flex ${mine ? 'justify-end' : 'justify-start'}`}
                                     >
                                         <div className={`max-w-[75%] min-w-0 ${mine ? 'items-end' : 'items-start'} flex flex-col`}>
@@ -492,7 +472,6 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
                                     </div>
                                 );
                             })}
-                            <div ref={endRef} />
                         </div>
 
                         <div className="shrink-0 border-t border-slate-800 p-4">

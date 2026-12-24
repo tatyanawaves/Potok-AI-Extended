@@ -18,7 +18,7 @@
 
 import type { AISettings } from '../../types';
 import { isDue, ranRecently, type Schedule } from '../../services/schedule';
-import { FirestoreRest, TokenSource } from './firestoreRest';
+import { FirestoreRest, hasPro, TokenSource } from './firestoreRest';
 import { firestoreConfig, fixedToken, decodePayload, sealingSecret } from './agentTasks';
 import type { ReplyEnv, ReplyParams, ReplySecrets } from './botReplies';
 import { BOARD_ID } from './sandbox';
@@ -65,7 +65,9 @@ export const handleScheduleSave = async (request: Request, env: ScheduleEnv, uid
     if (!apiKey || !refreshToken) return json({ error: 'apiKey and refreshToken are required' }, 400);
 
     // Only the schedule's creator can arm it, with their own sign-in.
-    const doc = await new FirestoreRest(firestoreConfig(env), fixedToken(idToken)).get(pathOf(boardId, scheduleId)).catch(() => null);
+    const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
+    if (!await hasPro(asCaller, uid)) return json({ error: 'Neon Pro is required' }, 403);
+    const doc = await asCaller.get(pathOf(boardId, scheduleId)).catch(() => null);
     if (!doc || doc.data.createdBy !== uid) return json({ error: 'Schedule not found or not yours' }, 403);
     const claims = decodePayload(await new TokenSource(firestoreConfig(env), refreshToken).get());
     if (claims.user_id !== uid && claims.sub !== uid) return json({ error: 'The refresh token belongs to another account' }, 403);

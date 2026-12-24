@@ -52,7 +52,7 @@ const MessageItem: React.FC<MessageItemProps> = ({
     msg, author, signature, place, canDelete, isRunning, language, t,
     onViewProfile, onSaveCode, onRunCode, onDelete, onOpenImage, children
 }) => (
-            <div className="group flex space-x-3">
+            <div data-message className="group flex space-x-3">
                 <div className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-xs font-bold font-mono ${msg.authorType === 'agent'
                     ? 'bg-indigo-950/60 text-indigo-300 border border-indigo-500/30'
                     : 'bg-slate-800 text-slate-300 border border-slate-700'

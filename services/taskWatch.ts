@@ -5,7 +5,7 @@
 
 export interface WatchedTask {
     id: string;
-    status: 'queued' | 'running' | 'done' | 'stopped' | 'failed';
+    status: 'unconfirmed' | 'queued' | 'running' | 'done' | 'stopped' | 'failed';
     startedBy: string;
     task: string;
     progress?: number;

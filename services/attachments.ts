@@ -49,7 +49,7 @@ const authHeader = async (): Promise<string> => {
  * using the caller's own token.
  */
 export const uploadAttachment = async (
-    target: { conversationId: string } | { boardId: string } | { feed: true },
+    target: { conversationId: string } | { boardId: string; channelId: string } | { feed: true },
     file: File
 ): Promise<Attachment> => {
     if (!PIPEDREAM_WORKER_URL) throw new Error('Attachment storage is not configured');
@@ -63,6 +63,7 @@ export const uploadAttachment = async (
         url.searchParams.set('conversationId', target.conversationId);
     } else if ('boardId' in target) {
         url.searchParams.set('boardId', target.boardId);
+        url.searchParams.set('channelId', target.channelId);
     } else {
         url.searchParams.set('feed', '1');
     }
@@ -138,29 +139,38 @@ export const fetchAttachmentUrl = async (attachment: Attachment): Promise<string
     return URL.createObjectURL(await response.blob());
 };
 
-/**
- * Removes attachments whose message is being deleted.
- *
- * Best effort by design: the message is removed either way. A file that fails
- * to delete is wasted storage, while refusing to delete the message because of
- * it would leave the user unable to carry out what they asked for.
- */
+export const removeAttachments = async (attachments: Attachment[]): Promise<void> => {
+    if (!attachments.length) return;
+    if (!PIPEDREAM_WORKER_URL) throw new Error('Хранилище вложений не настроено');
+    const authorization = await authHeader();
+    for (const { key } of attachments) {
+        const response = await fetch(`${PIPEDREAM_WORKER_URL}/files/delete`, {
+            method: 'POST',
+            headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key })
+        });
+        if (!response.ok) throw new Error(`Не удалось удалить вложение (HTTP ${response.status}). Повторите удаление.`);
+    }
+};
+
+export const purgeStoredFiles = async (boardId: string, channelId?: string) => {
+    if (!PIPEDREAM_WORKER_URL) return; // Local, storage-free installations.
+    for (;;) {
+        const response = await fetch(`${PIPEDREAM_WORKER_URL}/files/purge`, {
+            method: 'POST',
+            headers: { Authorization: await authHeader(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ boardId, channelId })
+        });
+        if (!response.ok) throw new Error(`Очистка хранилища прервана (HTTP ${response.status}). Повторите удаление.`);
+        if ((await response.json()).done === true) return;
+    }
+};
+
+// Individual message deletion has historically tolerated storage outages.
 export const deleteAttachments = async (attachments: Attachment[]): Promise<void> => {
-    if (!PIPEDREAM_WORKER_URL || attachments.length === 0) return;
-
-    const header = await authHeader();
-
-    await Promise.all(attachments.map(async attachment => {
-        try {
-            await fetch(`${PIPEDREAM_WORKER_URL}/files/delete`, {
-                method: 'POST',
-                headers: { 'Authorization': header, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ key: attachment.key })
-            });
-        } catch (error) {
-            console.error('[Attachments] Could not delete', attachment.key, error);
-        }
-    }));
+    await Promise.all(attachments.map(file => removeAttachments([file]).catch(error =>
+        console.error('[Attachments] Could not delete', file.key, error)
+    )));
 };
 
 /**
@@ -173,7 +183,7 @@ export const deleteAttachments = async (attachments: Attachment[]): Promise<void
  */
 export const copyAttachment = async (
     attachment: Attachment,
-    target: { conversationId: string } | { boardId: string }
+    target: { conversationId: string } | { boardId: string; channelId: string }
 ): Promise<Attachment> => {
     const url = await fetchAttachmentUrl(attachment);
 

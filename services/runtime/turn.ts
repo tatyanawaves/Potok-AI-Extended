@@ -1,6 +1,6 @@
 import { AISettings, BoardMember, TerminalEntry, TokenUsage } from '../../types';
 import { addUsage, EMPTY_USAGE, tokenDetailOf } from '../usage';
-import { connect, callTool, toOpenAITools, McpConnection, McpTool } from '../mcp';
+import { toOpenAITools, McpConnection, McpTool } from '../mcp';
 import { complete, ChatMessage, isFatalProviderError, modelOf, extractJson, Completion } from '../llm';
 import { memoryBlock, selectTools, clip } from '../memoryCore';
 import { untrusted, DATA_POLICY } from '../untrusted';
@@ -77,39 +77,6 @@ export type ToolApprover = (botName: string, toolName: string, args: Record<stri
 // --- Tool servers ---------------------------------------------------------------
 
 /**
- * Handshakes are reused — listing tools on every turn is wasteful — but per
- * URL *and* token. Keyed by URL alone, a server task in the worker reused
- * another user's session (and their tool list) on the same shared address,
- * such as the OAuth proxy, and a browser kept the previous account's session
- * after signing in as someone else.
- */
-const connectionCache = new Map<string, McpConnection>();
-const MAX_CACHED_CONNECTIONS = 64;
-const cacheKey = (url: string, token: string | undefined, scope: string | undefined) =>
-    `${url}\u0000${scope || ''}\u0000${token || ''}`;
-
-const forgetConnections = (url: string): void => {
-    for (const key of [...connectionCache.keys()]) {
-        if (key.startsWith(`${url}\u0000`)) connectionCache.delete(key);
-    }
-};
-
-const connectToToolServer = async (url: string, store: AgentStore): Promise<McpConnection> => {
-    const token = await store.toolToken(url);
-    const key = cacheKey(url, token, store.scope);
-    const cached = connectionCache.get(key);
-    if (cached) return cached;
-    const connection = await connect(url, token);
-    // Tokens that rotate (Firebase ID tokens do, hourly) leave old entries behind.
-    if (connectionCache.size >= MAX_CACHED_CONNECTIONS) connectionCache.clear();
-    connectionCache.set(key, connection);
-    return connection;
-};
-
-/** Drops cached handshakes, e.g. after a token changes. */
-export const resetToolConnections = (): void => connectionCache.clear();
-
-/**
  * A server that forgot our session answers 404 to it (some say 400 "no valid
  * session"); the MCP spec says to start a new one. Without this every call
  * failed until the page reloaded. Only protocol-level refusals count — the
@@ -124,12 +91,10 @@ const callWithReconnect = async (
     connection: McpConnection, name: string, args: Record<string, any>, store: AgentStore
 ): Promise<string> => {
     try {
-        return await callTool(connection, name, args, await store.toolToken(connection.url));
+        return await store.mcp.call(connection, name, args);
     } catch (error) {
         if (!sessionLost(connection, error)) throw error;
-        forgetConnections(connection.url);
-        const fresh = await connectToToolServer(connection.url, store);
-        return callTool(fresh, name, args, await store.toolToken(fresh.url));
+        return store.mcp.call(await store.mcp.connect(connection.url, true), name, args);
     }
 };
 
@@ -172,8 +137,7 @@ export const boardScoped = (url: string, boardId: string): string =>
 
 /** Connects afresh and lists what a server offers. */
 export const probeToolServer = async (url: string, store: AgentStore): Promise<McpTool[]> => {
-    forgetConnections(url);
-    return (await connectToToolServer(url, store)).tools;
+    return (await store.mcp.connect(url, true)).tools;
 };
 
 // --- Built-in tools ------------------------------------------------------------
@@ -391,7 +355,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
 
     if (toolPolicy !== 'off' && !toolsBlocked) {
         const urls = toolServersOf(agent).map(url => boardScoped(url, boardId));
-        const connections = await Promise.allSettled(urls.map(url => connectToToolServer(url, store)));
+        const connections = await Promise.allSettled(urls.map(url => store.mcp.connect(url)));
         connections.forEach((outcome, i) => {
             if (outcome.status === 'fulfilled') {
                 for (const tool of outcome.value.tools) {

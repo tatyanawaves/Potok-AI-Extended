@@ -40,13 +40,17 @@ interface JsonRpcResponse {
 let nextId = 1;
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
-let mcpFetch: FetchLike = (url, init) => fetch(url, init);
+const networkFetch: FetchLike = (url, init) => fetch(url, init);
 
-/**
- * Replaces the transport. The worker uses it to reach its own Pipedream
- * bridge in-process: a Worker cannot fetch its own workers.dev address.
- */
-export const setMcpFetch = (fn: FetchLike): void => { mcpFetch = fn; };
+export function sameHttpOrigin(url: string, workerUrl: string): boolean {
+    try {
+        const target = new URL(url);
+        return (target.protocol === 'https:' || target.protocol === 'http:') &&
+            target.origin === new URL(workerUrl).origin;
+    } catch {
+        return false;
+    }
+}
 
 /**
  * Pulls the first JSON-RPC response out of an SSE body.
@@ -91,7 +95,8 @@ const rpc = async (
     method: string,
     params: Record<string, any> | undefined,
     sessionId: string | null,
-    token?: string,
+    token: string | undefined,
+    mcpFetch: FetchLike = networkFetch,
     isNotification = false
 ): Promise<any> => {
     const headers: Record<string, string> = {
@@ -131,7 +136,7 @@ const rpc = async (
 };
 
 /** Handshakes with the server and lists what it can do. */
-export const connect = async (url: string, token?: string): Promise<McpConnection> => {
+export const connect = async (url: string, token?: string, mcpFetch: FetchLike = networkFetch): Promise<McpConnection> => {
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'Accept': 'application/json, text/event-stream',
@@ -172,10 +177,10 @@ export const connect = async (url: string, token?: string): Promise<McpConnectio
     // servers that keep it hidden are generally stateless and work without it.
     const sessionId = response.headers.get('mcp-session-id');
 
-    await rpc(url, 'notifications/initialized', undefined, sessionId, token, true)
+    await rpc(url, 'notifications/initialized', undefined, sessionId, token, mcpFetch, true)
         .catch(() => { /* Optional for stateless servers. */ });
 
-    const listed = await rpc(url, 'tools/list', {}, sessionId, token);
+    const listed = await rpc(url, 'tools/list', {}, sessionId, token, mcpFetch);
 
     return {
         url,
@@ -189,14 +194,15 @@ export const callTool = async (
     connection: McpConnection,
     name: string,
     args: Record<string, any>,
-    token?: string
+    token?: string,
+    mcpFetch: FetchLike = networkFetch
 ): Promise<string> => {
     const result = await rpc(
         connection.url,
         'tools/call',
         { name, arguments: args },
         connection.sessionId,
-        token
+        token, mcpFetch
     );
 
     if (result?.isError) {
@@ -230,3 +236,28 @@ export const toOpenAITools = (tools: McpTool[]) =>
             parameters: tool.inputSchema || { type: 'object', properties: {} }
         }
     }));
+
+/** One instance per browser run or server task. Concurrent turns share its handshake. */
+export class McpClient {
+    private readonly sessions = new Map<string, Promise<McpConnection>>();
+
+    constructor(
+        private readonly tokenFor: (url: string) => Promise<string | undefined>,
+        private readonly transport: FetchLike = networkFetch
+    ) {}
+
+    connect(url: string, refresh = false): Promise<McpConnection> {
+        const cached = this.sessions.get(url);
+        if (cached && !refresh) return cached;
+        const pending = this.tokenFor(url).then(token => connect(url, token, this.transport));
+        this.sessions.set(url, pending);
+        pending.catch(() => {
+            if (this.sessions.get(url) === pending) this.sessions.delete(url);
+        });
+        return pending;
+    }
+
+    async call(connection: McpConnection, name: string, args: Record<string, unknown>): Promise<string> {
+        return callTool(connection, name, args, await this.tokenFor(connection.url), this.transport);
+    }
+}

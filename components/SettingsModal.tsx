@@ -1,6 +1,7 @@
 import { forget, type ToolPermissions, type Remembered } from '../services/toolPermissions';
 import ModelPicker from './ModelPicker';
 import { dailyLimitOf } from '../services/spendLimit';
+import { NEON_PRO_PRICE_KZT, NEON_PRO_PERIOD_DAYS } from '../services/proPricing';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AISettings, Language } from '../types';
 import { DEFAULT_MODEL, DEFAULT_BASE_URL, embed, openRouterFreeModels, openRouterQuota } from '../services/llm';
@@ -17,11 +18,12 @@ import {
 
 interface SettingsModalProps {
   settings: AISettings;
+  pro: boolean;
   onSave: (settings: AISettings) => void;
   onClose: () => void;
 }
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, onClose }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, onSave, onClose }) => {
   const [openRouterKey, setOpenRouterKey] = useState(settings.openRouterKey || '');
   const [openRouterModel, setOpenRouterModel] = useState(settings.openRouterModel || DEFAULT_MODEL);
   const [memoryModel, setMemoryModel] = useState(settings.memoryModel || '');
@@ -264,7 +266,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, onClose
           {/* One OpenAI-compatible API for everything. Shown to every account,
               not only to AI users: whoever @mentions a board bot pays for its
               answer, and a human had nowhere to put a key. */}
-          <>
+          {pro ? <>
               <p className="text-[11px] text-slate-500 leading-relaxed">
                 {t.apiHint || 'Любой OpenAI-совместимый API: OpenRouter по умолчанию, либо Groq, Gemini, OpenAI, локальная модель — укажите их адрес ниже.'}
               </p>
@@ -484,7 +486,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, onClose
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-slate-200 focus:outline-none focus:border-cyan-500 transition-colors font-mono text-sm"
                 />
               </div>
-          </>
+          </> : (
+            <section className="space-y-1 rounded-lg border border-cyan-500/30 p-3 text-sm text-slate-200">
+              <h3 className="font-bold">Neon Pro · {NEON_PRO_PRICE_KZT.toLocaleString('ru-KZ')} ₸ за {NEON_PRO_PERIOD_DAYS} дней</h3>
+              <p>Своя модель, генерация публикаций, нейронная карта и агенты на досках.</p>
+              <p className="text-slate-400">Оплата пока недоступна.</p>
+            </section>
+          )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">

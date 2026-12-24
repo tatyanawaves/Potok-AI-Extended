@@ -27,6 +27,14 @@ jobs:
       - name: Tests
         run: npm test
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Firestore rules
+        run: npx --yes firebase-tools@15.5.1 emulators:exec --only firestore --project demo-potok "node test/firestore-rules.mjs"
+
       - name: Types
         run: npm run typecheck
 

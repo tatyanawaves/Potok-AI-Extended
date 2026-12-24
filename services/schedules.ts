@@ -1,3 +1,4 @@
+import { readMcpTokens } from './mcpCredentials';
 import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { AISettings } from '../types';
@@ -45,7 +46,7 @@ const arm = (boardId: string, scheduleId: string, settings: AISettings) => {
         boardId, scheduleId,
         apiKey: settings.openRouterKey,
         refreshToken: user.refreshToken,
-        mcpTokens: settings.mcpTokens || {},
+        mcpTokens: readMcpTokens(user.uid),
         settings: {
             apiBaseUrl: settings.apiBaseUrl || undefined,
             openRouterModel: settings.openRouterModel || undefined,

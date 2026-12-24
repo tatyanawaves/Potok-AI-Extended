@@ -32,8 +32,9 @@ import { botKey } from './botKey';
 import { handleNeonFeed, type NeonFeedEnv } from './neonFeed';
 import {
     MAX_FILE_BYTES, keyFor, boardKeyFor, feedKeyFor, feedOwnerOfKey, putFile,
-    mayAccessConversation, conversationOfKey, boardOfKey, isBoardMember
+    mayAccessConversation, conversationOfKey, boardOfKey
 } from './files';
+import { FirestoreRest, hasPro } from './firestoreRest';
 import { handleTaskStart, handleTaskCancel, type TaskEnv } from './agentTasks';
 import { handleMcpRequest } from './mcpServer';
 import { browserTools } from './cloudBrowser';
@@ -60,7 +61,8 @@ interface AttachmentBucket {
         arrayBuffer(): Promise<ArrayBuffer>;
         httpMetadata?: { contentType?: string };
     } | null>;
-    delete(key: string): Promise<void>;
+    list(options: { prefix: string; limit: number }): Promise<{ objects: { key: string }[] }>;
+    delete(key: string | string[]): Promise<void>;
 }
 
 export interface Env extends TaskEnv, ReplyEnv, OAuthEnv, NeonFeedEnv {
@@ -512,6 +514,23 @@ const handleMcp = async (
  * Decides where an upload may go, and under what key.
  * Returns null when the caller has no claim to the target.
  */
+const validStorageId = (value: string): boolean =>
+    Boolean(value) && value !== '.' && value !== '..' && !/[\/\\?#%]/.test(value);
+
+const readFileScope = async (env: Env, token: string, boardId: string, channelId: string | null) => {
+    const rest = new FirestoreRest({
+        projectId: env.FIREBASE_PROJECT_ID, firestoreEmulatorHost: env.FIRESTORE_EMULATOR_HOST
+    }, { get: async () => token });
+    const board = await rest.get(`boards/${encodeURIComponent(boardId)}`);
+    const channel = board && channelId ? await rest.get(`boards/${encodeURIComponent(boardId)}/channels/${encodeURIComponent(channelId)}`) : null;
+    return { board, channel };
+};
+
+const acceptsUpload = async (env: Env, token: string, boardId: string, channelId: string | null) => {
+    const { board, channel } = await readFileScope(env, token, boardId, channelId);
+    return board && !board.data.deleting && (!channelId || (channel && !channel.data.deleting));
+};
+
 const resolveUploadKey = async (
     env: Env, uid: string, idToken: string, url: URL, name: string
 ): Promise<string | null> => {
@@ -522,9 +541,10 @@ const resolveUploadKey = async (
 
     const boardId = url.searchParams.get('boardId');
     if (boardId) {
-        return (await isBoardMember(env.FIREBASE_PROJECT_ID, boardId, idToken, env.FIRESTORE_EMULATOR_HOST))
-            ? boardKeyFor(boardId, name)
-            : null;
+        const channelId = url.searchParams.get('channelId');
+        if (!validStorageId(boardId) || (channelId !== null && !validStorageId(channelId))) return null;
+        return await acceptsUpload(env, idToken, boardId, channelId)
+            ? boardKeyFor(boardId, name, channelId) : null;
     }
 
     // A file for one's own feed post: always under one's own uid.
@@ -564,6 +584,18 @@ const handleFileUpload = async (
     const contentType = request.headers.get('content-type') || 'application/octet-stream';
     await putFile(env.FILES, key, body, contentType);
 
+    // A purge can lock the scope between the first check and the R2 put.
+    const boardId = boardOfKey(key);
+    if (boardId) {
+        try {
+            if (!await acceptsUpload(env, idToken, boardId, url.searchParams.get('channelId'))) {
+                throw new Error('Board or channel is being removed');
+            }
+        } catch (error) {
+            await env.FILES.delete(key);
+            throw error;
+        }
+    }
     return json({ key, name, size: body.byteLength, contentType }, 200, cors);
 };
 
@@ -580,7 +612,9 @@ const mayAccessKey = async (
     if (conversationId) return mayAccessConversation(conversationId, uid);
 
     const boardId = boardOfKey(key);
-    if (boardId) return isBoardMember(env.FIREBASE_PROJECT_ID, boardId, idToken, env.FIRESTORE_EMULATOR_HOST);
+    if (boardId && validStorageId(boardId)) {
+        return Boolean((await readFileScope(env, idToken, boardId, null)).board);
+    }
 
     // The feed is public to signed-in people, and so are its files.
     if (feedOwnerOfKey(key)) return true;
@@ -588,7 +622,25 @@ const mayAccessKey = async (
     return false;
 };
 
-/** Removes an attachment, once its message is gone. */
+// Remove one page per request. Retrying starts at the first remaining key.
+const purgeFilePage = async (request: Request, env: Env, uid: string, token: string, cors: Record<string, string>) => {
+    if (!env.FILES) return json({ error: 'Attachment storage is not configured' }, 501, cors);
+    const { boardId, channelId = null } = await request.json() as { boardId: string; channelId?: string | null };
+    if (typeof boardId !== 'string' || !validStorageId(boardId) ||
+        (channelId !== null && (typeof channelId !== 'string' || !validStorageId(channelId)))) {
+        return json({ error: 'Invalid storage scope' }, 400, cors);
+    }
+    const { board, channel } = await readFileScope(env, token, boardId, channelId);
+    if (board?.data.ownerId !== uid || !(channelId ? channel?.data.deleting : board?.data.deleting)) {
+        return json({ error: 'Only the owner can purge a scope marked for deletion' }, 403, cors);
+    }
+    const prefix = channelId ? `board/${boardId}/channels/${channelId}/` : `board/${boardId}/`;
+    const page = await env.FILES.list({ prefix, limit: 100 });
+    if (page.objects.length) await env.FILES.delete(page.objects.map(object => object.key));
+    return json({ done: !page.objects.length }, 200, cors);
+};
+
+/** Removes an attachment while its owner can still access the parent. */
 const handleFileDelete = async (
     request: Request, env: Env, uid: string, idToken: string, cors: Record<string, string>
 ): Promise<Response> => {
@@ -720,7 +772,10 @@ const worker = {
 
         try {
             if (url.pathname === '/feed') {
-                return await handleNeonFeed(request, env, uid, (body, status) => json(body, status, cors));
+                return await handleNeonFeed(request, env, uid, (body, status) => json(body, status, cors),
+                    () => hasPro(new FirestoreRest({
+                        projectId: env.FIREBASE_PROJECT_ID, firestoreEmulatorHost: env.FIRESTORE_EMULATOR_HOST
+                    }, { get: async () => idToken }), uid));
             }
             if (url.pathname === '/pd/connect-token') {
                 return await handleConnectToken(request, env, uid, cors);
@@ -728,6 +783,7 @@ const worker = {
             if (url.pathname === '/files' && request.method === 'GET') {
                 return await handleFileDownload(request, env, uid, idToken, cors);
             }
+            if (url.pathname === '/files/purge') return await purgeFilePage(request, env, uid, idToken, cors);
             if (url.pathname === '/files/delete') {
                 return await handleFileDelete(request, env, uid, idToken, cors);
             }
@@ -768,7 +824,7 @@ const worker = {
                 if (board !== undefined && !BOARD_ID.test(board)) return json({ error: 'bad board id' }, 400, cors);
                 const files: AttachmentSource | undefined = board && env.FILES ? {
                     get: key => env.FILES!.get(key),
-                    mayRead: b => isBoardMember(env.FIREBASE_PROJECT_ID, b, idToken, env.FIRESTORE_EMULATOR_HOST)
+                    mayRead: async b => validStorageId(b) && Boolean((await readFileScope(env, idToken, b, null)).board)
                 } : undefined;
                 return await handleMcpRequest(request, `potok-sandbox-${provider}`, sandboxTools(env, uid, provider, board, files), cors);
             }

@@ -15,7 +15,12 @@ interface LearningApi {
 }
 
 const HINTS_KEY = 'potok_learning_hints';
-const WELCOMED_KEY = 'potok_learning_welcomed';
+const TOUR = [
+    { title: 'Лента', path: '/feed', text: 'Откройте ленту, чтобы читать публикации, отвечать и делиться своим постом.' },
+    { title: 'Личные сообщения', path: '/messages', text: 'Откройте «Сообщения», нажмите «+» и найдите человека по имени.' },
+    { title: 'Доски', path: '/boards', text: 'Создайте доску для проекта, откройте #general и отправьте первое сообщение.' },
+    { title: 'Функции Neon Pro', path: '/profile', text: 'В настройках можно подключить личную модель. В комментарии вызовите её через *запрос, а на доске обратитесь к боту через @Имя. Генерация постов, нейронная карта и совещания входят в Pro.' }
+];
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
@@ -37,7 +42,7 @@ const ui = () => (UI as Record<string, typeof UI.ru>)[language()] || UI.ru;
 
 export const useLearning = () => useContext(LearningContext);
 
-export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const LearningProvider: React.FC<{ children: React.ReactNode; tourUid?: string | null; onTourSection?: (path: string) => void }> = ({ children, tourUid, onTourSection }) => {
     // On for newcomers: the hints are most useful before anything is familiar.
     const [hintsOn, setHints] = useState(() => read(HINTS_KEY) !== '0');
     const [view, setView] = useState<{ kind: 'guide', id: string } | { kind: 'center' } | null>(null);
@@ -46,19 +51,37 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const openGuide = useCallback((id: string) => setView({ kind: 'guide', id }), []);
     const openCenter = useCallback(() => setView({ kind: 'center' }), []);
 
-    // The first visit opens the getting-started guide once.
+    const [tour, setTour] = useState<{ uid: string; step: number } | null>(null);
     useEffect(() => {
-        if (!read(WELCOMED_KEY)) {
-            write(WELCOMED_KEY, '1');
-            setView({ kind: 'guide', id: 'start' });
-        }
-    }, []);
+        if (!tourUid) return;
+        const key = `neon_intro_v1_${tourUid}`;
+        if (read(key)) return;
+        write(key, '1');
+        setTour({ uid: tourUid, step: 0 });
+    }, [tourUid]);
+    const lesson = tour && tour.uid === tourUid ? TOUR[tour.step] : null;
 
     const guide = view?.kind === 'guide' ? guideById(view.id, language()) : undefined;
 
     return (
         <LearningContext.Provider value={{ hintsOn, setHintsOn, openGuide, openCenter }}>
             {children}
+            {lesson && tour && (
+                <aside aria-label="Первые шаги в Neon" className="fixed z-[200] inset-x-3 bottom-3 sm:left-auto sm:right-5 sm:w-96 bg-slate-900 border border-cyan-500/40 rounded-xl shadow-2xl p-4 space-y-3">
+                    <p className="text-xs text-cyan-300">Урок {tour.step + 1} из {TOUR.length}</p>
+                    <h3 className="text-xl font-bold text-white pr-6">{lesson.title}</h3>
+                    <p className="text-sm text-slate-200">{lesson.text}</p>
+                    <button type="button" className="text-sm text-cyan-300 underline"
+                        onClick={() => onTourSection?.(lesson.path)}>Открыть раздел</button>
+                    <div className="flex justify-between gap-2">
+                        <button type="button" onClick={() => setTour(null)} className="text-sm text-slate-300">Пропустить</button>
+                        <button type="button" className="rounded-lg bg-cyan-700 px-4 py-2 text-white"
+                            onClick={() => setTour(tour.step + 1 === TOUR.length ? null : { ...tour, step: tour.step + 1 })}>
+                            {tour.step + 1 === TOUR.length ? 'Готово' : 'Далее'}
+                        </button>
+                    </div>
+                </aside>
+            )}
             {view?.kind === 'center' && (
                 <Modal onClose={() => setView(null)}>
                     <h3 className="text-lg font-bold font-display text-white">{ui().title}</h3>

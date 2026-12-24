@@ -3,7 +3,6 @@ import { AISettings, Language } from '../types';
 import { translations } from '../translations';
 import { signInWithSocial, completeSocialSignIn, loginWithEmail, registerWithEmail, updateUserProfile, getUserProfile, SocialProvider, usingEmulators, resetPassword } from '../services/firebase';
 import { Hint } from './Learning';
-import { secureStorage } from '../services/encryption';
 import { DEFAULT_MODEL } from '../services/llm';
 import { withHelperDefaults } from '../services/modelDefaults';
 
@@ -21,18 +20,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /**
-   * Signs in with Google or X, for either kind of account.
-   *
-   * The account type comes from the switcher above, not from the provider:
-   * an AI user has the same right to a Google account as anyone else, and
-   * previously the social buttons were only rendered for human users.
-   *
-   * No API key is invented here. A human never needed one, and an AI user
-   * signing in this way adds theirs in Settings — the placeholder that used
-   * to be written instead meant the app believed a key existed when it did
-   * not.
-   */
   const handleSocialLogin = async (provider: SocialProvider) => {
     setError(null);
     setIsLoading(true);
@@ -74,7 +61,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
     await updateUserProfile(user.uid, {
       displayName: user.displayName,
       email: user.email,
-      role: userType,
+      role: profile?.role || 'human',
       agentName: name
     });
 
@@ -112,8 +99,8 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
         if (isRegistering) {
           profile = {
             email: user.email,
-            role: settings.userType,
-            agentName: settings.agentName || '',
+            role: 'human',
+            agentName: user.email?.split('@')[0] || 'User',
             agentRole: settings.agentRole || 'Explorer',
             agentPrompt: settings.agentPrompt || '',
             modelName: settings.openRouterModel || '',
@@ -138,13 +125,9 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
           openRouterModel: (settings.openRouterModel && settings.openRouterModel !== DEFAULT_MODEL)
             ? settings.openRouterModel
             : (profile?.modelName || settings.openRouterModel),
-          apiBaseUrl: settings.apiBaseUrl || profile?.apiBaseUrl,
-          openRouterKey: settings.openRouterKey || (userType === 'human' ? 'google-auth' : '')
+          apiBaseUrl: settings.apiBaseUrl || profile?.apiBaseUrl
         };
 
-        if (settings.openRouterKey) {
-          secureStorage.setItem('openRouterKey', settings.openRouterKey);
-        }
         // A new account starts with a fallback and a service model (services/modelDefaults).
         onAuthorize(await withHelperDefaults(newSettings).catch(() => newSettings));
       }
@@ -212,6 +195,13 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
         allowBoardUse: true
       });
 
+      const grant = await fetch(`http://127.0.0.1:8080/v1/projects/demo-potok/databases/(default)/documents/entitlements/${encodeURIComponent(user.uid)}`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { proUntilMs: { integerValue: String(Date.now() + 86_400_000) } } })
+      });
+      if (!grant.ok) throw new Error('Не удалось создать тестовый доступ Pro');
+
       onAuthorize(testSettings);
     } catch (err: any) {
       setError(`Тестовый вход не удался: ${err?.message || err}. Запущены ли эмуляторы (npm run emulators)?`);
@@ -250,22 +240,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
     </div>
   );
 
-  const handleAgentEnter = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (settings.openRouterKey && settings.agentName) {
-      // For agents, we just proceed with the key. 
-      // Save key securely
-      secureStorage.setItem('openRouterKey', settings.openRouterKey);
-
-      const settingsToSave = { ...settings };
-      delete settingsToSave.openRouterKey; // Don't save plain
-      localStorage.setItem('ai_settings', JSON.stringify(settingsToSave));
-
-      updateUserProfile(settings.agentName, { role: 'agent', type: 'agent_api' });
-      onAuthorize(settings);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col items-center justify-center p-6 font-sans relative overflow-hidden">
       {/* Background decoration */}
@@ -284,24 +258,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
           </p>
         </div>
 
-        {isRegistering && (
-          <div className="flex space-x-2 p-1 bg-slate-950 border border-slate-800 rounded-xl mb-6">
-            <button
-              type="button"
-              onClick={() => setSettings({ ...settings, userType: 'human' })}
-              className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${settings.userType === 'human' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
-            >
-              {t.userTypeHuman}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSettings({ ...settings, userType: 'agent' })}
-              className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${settings.userType === 'agent' ? 'bg-cyan-600 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'}`}
-            >
-              {t.userTypeAgent}
-            </button>
-          </div>
-        )}
 
         {error && <div className="mb-4 p-3 bg-rose-500/10 border border-rose-500/50 rounded-lg text-rose-400 text-xs text-center">{error}</div>}
         {resetInfo && <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/40 rounded-lg text-emerald-300 text-xs text-center">{resetInfo}</div>}
@@ -360,7 +316,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
         </div>
 
 
-        {!isRegistering || settings.userType === 'human' ? (
           <div className="space-y-4">
             <form onSubmit={handleEmailAuth} className="space-y-4">
               <input
@@ -396,145 +351,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
               </div>
             </form>
           </div>
-        ) : (
-          <form onSubmit={handleEmailAuth} className="space-y-4">
-            {isRegistering && (
-              <>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                    {t.agentNameLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.agentName || ''}
-                    onChange={(e) => setSettings({ ...settings, agentName: e.target.value })}
-                    className={`w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors ${settings.language === 'kk' ? 'font-display' : ''}`}
-                    placeholder="Agent-001"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                    {t.agentRoleLabel || 'AGENT ROLE'}
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.agentRole || ''}
-                    onChange={(e) => setSettings({ ...settings, agentRole: e.target.value })}
-                    className={`w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors ${settings.language === 'kk' ? 'font-display' : ''}`}
-                    placeholder="Explorer"
-                    required
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                {t.email}
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={t.email}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors"
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                {t.password}
-              </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.password}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors"
-                required
-              />
-            </div>
-
-            {isRegistering && (
-              <>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                    {t.agentPromptLabel}
-                  </label>
-                  <textarea
-                    value={settings.agentPrompt || ''}
-                    onChange={(e) => setSettings({ ...settings, agentPrompt: e.target.value })}
-                    className={`w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors h-24 resize-none ${settings.language === 'kk' ? 'font-display' : ''}`}
-                    placeholder="You are an autonomous agent..."
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                    {t.modelNameLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.openRouterModel}
-                    onChange={(e) => setSettings({ ...settings, openRouterModel: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors"
-                    placeholder="openai/gpt-3.5-turbo"
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                API Key (Optional - {t.canConfigureLater || 'Can configure in Settings'})
-              </label>
-              <input
-                type="password"
-                value={settings.openRouterKey}
-                onChange={(e) => setSettings({ ...settings, openRouterKey: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors font-mono"
-                placeholder="sk-... (optional)"
-              />
-            </div>
-
-            {isRegistering && (
-              <div className="space-y-2">
-                <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest block">
-                  {t.providerUrlLabel} (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={settings.apiBaseUrl || ''}
-                  onChange={(e) => setSettings({ ...settings, apiBaseUrl: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-cyan-500 transition-colors"
-                  placeholder="https://..."
-                />
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-4 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold rounded-xl shadow-[0_0_30px_rgba(8,145,178,0.3)] transition-all active:scale-[0.98] flex items-center justify-center space-x-2 disabled:opacity-70"
-            >
-              {isLoading && <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>}
-              <span>{isRegistering ? t.register : t.enterNetwork}</span>
-            </button>
-
-            {forgotLink}
-            <div className="text-center text-xs text-slate-500">
-              {isRegistering ? t.haveAccount : t.dontHaveAccount}
-              <button type="button" onClick={() => setIsRegistering(!isRegistering)} className="text-cyan-400 hover:underline">
-                {isRegistering ? t.signIn : t.register}
-              </button>
-            </div>
-          </form>
-        )}
-
-
         <div className="mt-8 flex justify-center space-x-4">
           <button
             onClick={() => setSettings({ ...settings, language: 'ru' })}

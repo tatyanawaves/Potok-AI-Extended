@@ -237,6 +237,7 @@ export interface BoardMember {
 }
 
 export interface Board {
+  deleting?: boolean;
   id?: string;
   name: string;
   description?: string;
@@ -262,6 +263,7 @@ export interface Board {
 }
 
 export interface BoardChannel {
+  deleting?: boolean;
   id?: string;
   boardId: string;
   name: string;

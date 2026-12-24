@@ -31,7 +31,7 @@ export const addNote = (
     boardId: string,
     note: { text: string, author: string, channelId?: string },
     settings: AISettings
-): Promise<void> => fileNote(firestoreStore(settings), settings, boardId, note);
+): Promise<void> => fileNote(firestoreStore(), settings, boardId, note);
 
 export const deleteNote = async (boardId: string, noteId: string): Promise<void> => {
     await deleteDoc(doc(db, 'boards', boardId, 'notes', noteId));

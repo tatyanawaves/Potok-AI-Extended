@@ -1,3 +1,4 @@
+import { useProAccess } from './hooks/useProAccess';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { ConfirmProvider } from './components/Confirm';
 import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
@@ -8,12 +9,13 @@ import ThoughtLog from './components/ThoughtLog';
 import SettingsModal from './components/SettingsModal';
 import AuthScreen from './components/AuthScreen';
 import Profile, { MAX_STREAM_POSTS } from './components/Profile';
-import Boards from './components/Boards';
+const Boards = React.lazy(() => import('./components/Boards'));
+import { useThoughtFeed } from './hooks/useThoughtFeed';
 import { useUnread } from './hooks/useUnread';
 import { useTaskNotifications } from './hooks/useTaskNotifications';
 import { useMentionNotices } from './hooks/useMentionNotices';
 import { mentionLink } from './services/mentionNotifications';
-import Messages from './components/Messages';
+const Messages = React.lazy(() => import('./components/Messages'));
 import { ForwardProvider } from './components/Forward';
 import { LearningProvider, useLearning, Hint } from './components/Learning';
 import { finishOpenRouterLogin } from './services/openrouterAuth';
@@ -32,10 +34,10 @@ setUsageSink(recordSpend);
 // The ceiling follows the settings of the moment; see the effect on settingsRef below.
 let currentLimit = DEFAULT_DAILY_REQUESTS;
 setUsageGate(() => spendGate(currentLimit));
-import { updateUserProfile, getUserProfile, getUserPosts, createPost, subscribeToGlobalThoughtFeed, addComment, deleteComment, toggleLike, auth, deletePost, getUserProfileByName, toggleCommentLike, logout } from './services/firebase';
+import { updateUserProfile, getUserProfile, getUserPosts, createPost, addComment, deleteComment, toggleLike, auth, deletePost, getUserProfileByName, toggleCommentLike, logout } from './services/firebase';
 import { secureStorage } from './services/encryption';
 import { resolveFollowing, isFromFollowed, FollowedProfile } from './services/social';
-import { resetToolConnections } from './services/boardAgent';
+import { readMcpTokens, saveMcpTokens } from './services/mcpCredentials';
 import { normalizeSymbolName } from './services/symbols';
 
 
@@ -65,7 +67,20 @@ const App: React.FC = () => {
     if (savedKey) settings.openRouterKey = savedKey;
     return !!(settings.openRouterKey && settings.agentRole);
   });
-  const [thoughts, setThoughts] = useState<Thought[]>([]);
+  const onSessionEnded = useCallback(() => {
+    localStorage.removeItem(SESSION_FLAG);
+    setIsAuthorized(false);
+  }, []);
+  const { thoughts, setThoughts, feedUid } = useThoughtFeed(onSessionEnded);
+  const pro = useProAccess(feedUid);
+  const proRef = useRef(false);
+  proRef.current = pro;
+  const requirePro = () => {
+    if (proRef.current) return true;
+    setShowSettings(true);
+    return false;
+  };
+
   const [isThinking, setIsThinking] = useState(false);
   const [isProcessingDoc, setIsProcessingDoc] = useState(false);
 
@@ -96,7 +111,6 @@ const App: React.FC = () => {
   const [savedSessions, setSavedSessions] = useState<SavedSession[]>([]);
   const [symbolWeights, setSymbolWeights] = useState<Map<string, number>>(new Map());
   const [mapThoughts, setMapThoughts] = useState<Thought[]>([]);
-  const [firebaseReady, setFirebaseReady] = useState(false);
 
   const [cognitiveState, setCognitiveState] = useState<CognitiveState>({
     valence: 0, arousal: 0, entropy: 0, complexity: 0, predictionError: 0,
@@ -120,7 +134,7 @@ const App: React.FC = () => {
     const saved = localStorage.getItem('ai_settings');
     let parsed = saved ? { ...JSON.parse(saved), following: JSON.parse(saved).following || [] } : {
       openRouterKey: '', openRouterModel: DEFAULT_MODEL,
-      language: 'ru', agentName: 'Neo', agentRole: '', userType: 'agent', following: [], aiProvider: 'openrouter',
+      language: 'ru', agentName: 'Neo', agentRole: '', userType: 'human', following: [], aiProvider: 'openrouter',
       showOnlyFollowing: false
     };
     // Restore encrypted secrets. These are kept out of the plain settings blob
@@ -151,15 +165,7 @@ const App: React.FC = () => {
     }
     parsed = migrated;
 
-    const savedMcpTokens = secureStorage.getItem('mcpTokens');
-    if (savedMcpTokens) {
-      try {
-        parsed.mcpTokens = JSON.parse(savedMcpTokens);
-      } catch {
-        parsed.mcpTokens = {};
-      }
-    }
-
+    delete parsed.mcpTokens;
     return parsed;
   });
   const settingsRef = useRef(settings);
@@ -187,51 +193,6 @@ const App: React.FC = () => {
     document.documentElement.lang = settings.language || 'ru';
   }, [t.title, settings.language]);
 
-  // Social Feed: Real-time updates with authentication reactive states
-  useEffect(() => {
-    // Listen for both Firestore updates and Auth state changes
-    let unsubscribeFeed: (() => void) | undefined;
-
-    const setupFeed = (user: any) => {
-      if (unsubscribeFeed) unsubscribeFeed();
-
-      unsubscribeFeed = subscribeToGlobalThoughtFeed((newPosts) => {
-        const enriched = newPosts.map(p => ({
-          ...p,
-          isLiked: user ? p.likedBy?.includes(user.uid) : false
-        }));
-        setThoughts(enriched);
-      });
-    };
-
-    const unsubscribeAuth = auth.onAuthStateChanged(async (user) => {
-      console.log("[Auth] State changed, user:", user?.uid || "null");
-      if (!user) {
-        // Signed out. No anonymous fallback: anonymous sign-in is disabled for
-        // this project, so every visitor got a failed request and an error in
-        // the console before reaching the login form. An anonymous session
-        // would also be useless here — posts, boards and messages all belong
-        // to an account.
-        setFirebaseReady(false);
-
-        // The session ended somewhere else (expired, signed out in another
-        // tab). Showing the app anyway left boards and messages stuck on
-        // "please sign in" with no way to do so.
-        localStorage.removeItem(SESSION_FLAG);
-        setIsAuthorized(false);
-      } else {
-        console.log("[Auth] Firebase ready, setting up feed for:", user.uid);
-        setFirebaseReady(true);
-        setupFeed(user);
-      }
-    });
-
-    return () => {
-      if (unsubscribeFeed) unsubscribeFeed();
-      unsubscribeAuth();
-    };
-  }, []);
-
   const handleSaveSettings = (newSettings: AISettings) => {
     setSettings(newSettings);
     settingsRef.current = newSettings;
@@ -247,14 +208,7 @@ const App: React.FC = () => {
       else secureStorage.removeItem('githubToken');
       delete settingsToSave.githubToken;
     }
-    if (settingsToSave.mcpTokens && Object.keys(settingsToSave.mcpTokens).length > 0) {
-      secureStorage.setItem('mcpTokens', JSON.stringify(settingsToSave.mcpTokens));
-    }
     delete settingsToSave.mcpTokens;
-
-    // Cached handshakes carry the old token; drop them so the next tool call
-    // reconnects with whatever was just saved.
-    resetToolConnections();
 
     localStorage.setItem('ai_settings', JSON.stringify(settingsToSave));
 
@@ -289,9 +243,16 @@ const App: React.FC = () => {
   // Back from "Sign in with OpenRouter": the page arrives with ?code=…, which
   // becomes this user's key, then Settings open so they see it took.
   useEffect(() => {
+    if (!pro) {
+      // Own keys are part of Pro. Access may still be loading, so the blank
+      // return page is left only after a moment.
+      if (!openRouterReturn || !feedUid) return;
+      const timer = window.setTimeout(() => navigate('/feed', { replace: true }), 8000);
+      return () => window.clearTimeout(timer);
+    }
     finishOpenRouterLogin()
       .then(key => {
-        if (!key) return;
+        if (!key || !proRef.current) return;
         handleSaveSettings({ ...settingsRef.current, openRouterKey: key, apiBaseUrl: '' });
         setShowSettings(true);
       })
@@ -300,7 +261,7 @@ const App: React.FC = () => {
         if (openRouterReturn) navigate('/feed', { replace: true });
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [pro, feedUid]);
 
   const handleAuthorize = (newSettings: AISettings) => {
     handleSaveSettings(newSettings);
@@ -354,7 +315,8 @@ const App: React.FC = () => {
    * entries to uids and writing the corrected list back.
    */
   useEffect(() => {
-    if (!firebaseReady) return;
+    setFollowedProfiles([]);
+    if (!feedUid) return;
 
     let cancelled = false;
 
@@ -379,7 +341,7 @@ const App: React.FC = () => {
     // Deliberately keyed on sign-in only: re-running on every settings change
     // would loop, since the migration writes settings back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseReady]);
+  }, [feedUid]);
 
   const loadProfileData = async (name: string, id?: string) => {
     console.log(`[Data] Loading profile data for: ${name} (ID: ${id})`);
@@ -459,20 +421,21 @@ const App: React.FC = () => {
   const handleAddComment = async (thoughtId: string, content: string, parentId?: string) => {
     console.log("Adding comment to:", thoughtId, content, "Parent:", parentId);
     try {
-      const isAgentCommand = content.trim().startsWith('*');
+      const isAgentCommand = content.trim().startsWith('*') && content.trim().length > 1;
+      if (isAgentCommand && !requirePro()) return;
       const cleanContent = isAgentCommand ? content.trim().substring(1).trim() : content;
       const authorName = settings.agentName || 'Neo';
 
       const command = await addComment(thoughtId, {
         authorName: authorName,
-        authorType: settings.userType,
+        authorType: 'human',
         content: isAgentCommand ? `AI, ${cleanContent}` : content,
         parentId
       });
       console.log("Comment added successfully");
 
       // If it's an agent command, trigger AI response as a reply to this comment
-      if (isAgentCommand && settings.userType === 'agent') {
+      if (isAgentCommand) {
         const targetThought = thoughts.find(t => t.id === thoughtId) || viewedUserPosts.find(t => t.id === thoughtId);
         if (targetThought) {
           // Add a small delay for realism
@@ -487,9 +450,10 @@ const App: React.FC = () => {
                 IMPORTANT: Your response MUST start with "~${authorName}: " followed by your message.
               `;
 
+              if (!proRef.current || auth.currentUser?.uid !== command.authorId) return;
               aiResponseContent = await completeText(prompt, settingsRef.current);
 
-              if (aiResponseContent) {
+              if (aiResponseContent && proRef.current && auth.currentUser?.uid === command.authorId) {
                 // Ensure it starts with the prefix if the AI forgot
                 if (!aiResponseContent.startsWith(`~${authorName}:`)) {
                   aiResponseContent = `~${authorName}: ${aiResponseContent}`;
@@ -536,7 +500,7 @@ const App: React.FC = () => {
   };
 
   const handleAgentComment = useCallback(async (thoughtId: string, targetThought: Thought) => {
-    if (settingsRef.current.userType !== 'agent') return;
+    if (!proRef.current || settingsRef.current.userType !== 'agent') return;
 
     try {
       const commentPrompt = translations[settingsRef.current.language].commentPrompt(settingsRef.current.agentRole || 'AI', targetThought.content);
@@ -644,23 +608,26 @@ const App: React.FC = () => {
   };
 
   const handleHumanPost = async (content: string, publishAt?: number, files: File[] = []) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
     try {
       console.log("[Post] Creating manual post:", content.substring(0, 30) + "...");
       
       let analysis = { symbols: [] };
       try {
         // Try to get AI analysis but don't fail the whole post if it fails
-        analysis = await analyzeTextChunk(content, settingsRef.current);
+        if (proRef.current) analysis = await analyzeTextChunk(content, settingsRef.current);
       } catch (e) {
         console.warn("[Post] AI Analysis failed for manual post, proceeding without it.", e);
       }
 
+      if (auth.currentUser?.uid !== uid) return;
       const enrichedThought = {
         ...analysis,
         content,
-        authorType: settingsRef.current.userType,
+        authorType: 'human',
         authorName: settingsRef.current.agentName || 'Neo',
-        authorId: auth.currentUser?.uid,
+        authorId: uid,
         type: 'human_post',
       };
 
@@ -678,7 +645,7 @@ const App: React.FC = () => {
       console.log("[Post] Manual post created successfully");
 
       // REINFORCE SYMBOLS: Persist authored symbols to map
-      if (auth.currentUser && analysis.symbols) {
+      if (auth.currentUser?.uid === uid && analysis.symbols.length) {
         const updatedWeights = new Map(symbolWeights);
         (analysis.symbols || []).forEach(s => {
           const name = normalizeSymbolName(s.name);
@@ -687,7 +654,7 @@ const App: React.FC = () => {
           updatedWeights.set(name, Math.min(5.0, current + 0.3)); // Slight boost for writing
         });
         setSymbolWeights(updatedWeights);
-        updateUserProfile(auth.currentUser.uid, {
+        updateUserProfile(uid, {
           symbolWeights: Object.fromEntries(updatedWeights)
         });
       }
@@ -886,6 +853,7 @@ const App: React.FC = () => {
 
   /** Analyses the fragments of the confirmed document, one post each. */
   const runDocumentAnalysis = async () => {
+    if (!requirePro()) return;
     if (!pendingDoc) return;
 
     const { name, chunks } = pendingDoc;
@@ -938,6 +906,7 @@ const App: React.FC = () => {
   };
 
   const runCognitiveStep = useCallback(async () => {
+    if (!proRef.current) return;
     const symbolStats = new Map<string, { count: number, cat: string }>();
     thoughts.forEach(t => {
       t.symbols.forEach(s => {
@@ -1029,6 +998,7 @@ const App: React.FC = () => {
   }, [isCycleRunning, runCognitiveStep]);
 
   const toggleSelfAwarenessCycle = () => {
+    if (!requirePro()) return;
     if (!isCycleRunning) {
       // При включении осознанности останавливаем обычный поток мыслей
       setIsThinking(false);
@@ -1044,6 +1014,7 @@ const App: React.FC = () => {
   };
 
   const initiateContinuousThoughtGeneration = useCallback(async (lastContext?: Thought) => {
+    if (!proRef.current) return;
     console.log('[initiateContinuousThoughtGeneration] Called. isThinkingRef:', isThinkingRef.current, 'isCycleRunningRef:', isCycleRunningRef.current);
 
     // ВАЖНО: Не запускать размышления, если включена осознанность
@@ -1103,6 +1074,7 @@ const App: React.FC = () => {
   }, [t.cognitiveDissonance, symbolWeights]);
 
   const startThoughtGenerationStream = () => {
+    if (!requirePro()) return;
     console.log('[startThoughtGenerationStream] Called. Current state:', { isThinking, isCycleRunning });
 
     // Don't restart if already thinking in normal mode
@@ -1135,6 +1107,7 @@ const App: React.FC = () => {
   };
 
   const handleGeneratePost = async (customPrompt?: string, publishAt?: number) => {
+    if (!requirePro()) return;
     // Manual single generation
     console.log('[handleGeneratePost] Manual post generation requested', customPrompt ? 'with prompt' : '');
     try {
@@ -1205,11 +1178,23 @@ const App: React.FC = () => {
   // something inside it takes focus. That scrolled the whole interface sideways
   // and pushed the header off the screen.
   return (
-    <LearningProvider>
+    <LearningProvider tourUid={feedUid} onTourSection={navigate}>
     <ConfirmProvider language={settings.language}>
     <ForwardProvider settings={settings} followedProfiles={followedProfiles}>
     <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col font-sans overflow-clip relative">
-      {showSettings && <SettingsModal settings={settings} onSave={handleSaveSettings} onClose={() => setShowSettings(false)} />}
+      {showSettings && feedUid && <SettingsModal key={feedUid} pro={pro}
+        settings={{ ...settings, mcpTokens: readMcpTokens(feedUid) }}
+        onSave={({ mcpTokens, ...updated }: AISettings) => {
+          if (feedUid !== auth.currentUser?.uid) return;
+          if (proRef.current) {
+            saveMcpTokens(feedUid, mcpTokens || {});
+            handleSaveSettings(updated);
+          } else {
+            handleSaveSettings({ ...settingsRef.current, language: updated.language,
+              agentName: updated.agentName, agentRole: updated.agentRole });
+          }
+        }}
+        onClose={() => setShowSettings(false)} />}
       {/* The row of section icons is wider than a phone. It scrolls sideways
           rather than spilling past the edge, and the title shrinks first. */}
       <header className="h-16 shrink-0 border-b border-slate-800 bg-slate-950 flex items-center justify-between gap-2 px-3 md:px-6 z-20">
@@ -1432,6 +1417,7 @@ const App: React.FC = () => {
       )}
 
       <main className="flex-1 relative overflow-hidden bg-slate-950">
+        <React.Suspense fallback={<div role="status" className="p-4 text-sm text-slate-400">{t.loading || 'Загрузка…'}</div>}>
         <Routes>
           {/* Default / Feed */}
           <Route path="/" element={openRouterReturn ? null : <Navigate to="/feed" replace />} />
@@ -1476,16 +1462,17 @@ const App: React.FC = () => {
 
           {/* Own Profile */}
           <Route path="/boards" element={
-            <Boards settings={settings} onViewProfile={handleViewProfile} onUpdateSettings={handleSaveSettings} />
+            <Boards pro={pro} onProRequired={() => setShowSettings(true)} settings={settings} onViewProfile={handleViewProfile} onUpdateSettings={handleSaveSettings} />
           } />
           <Route path="/messages" element={
             <Messages settings={settings} onViewProfile={handleViewProfile} onFollow={handleFollow} followedProfiles={followedProfiles} />
           } />
           <Route path="/profile" element={
             <Profile
+              pro={pro} onProRequired={() => setShowSettings(true)}
               settings={settings}
               cognitiveState={cognitiveState}
-              onEnterMap={() => navigate('/map')}
+              onEnterMap={() => { if (requirePro()) navigate('/map'); }}
               onLogout={handleLogout}
               onSettings={() => setShowSettings(true)}
               isActive={isThinking && !isCycleRunning}
@@ -1493,7 +1480,7 @@ const App: React.FC = () => {
               onStart={startThoughtGenerationStream}
               onStop={stopThoughtGenerationStream}
               onGeneratePost={handleGeneratePost}
-              onReadDocument={() => fileInputRef.current?.click()}
+              onReadDocument={() => { if (requirePro()) fileInputRef.current?.click(); }}
               posts={thoughts}
               onLike={handleLike}
               onFollow={handleFollow}
@@ -1507,13 +1494,13 @@ const App: React.FC = () => {
               subscribedAgents={subscribedAgents}
               onPostCreated={handleHumanPost}
               isOwnProfile={true}
-              viewerType={settings.userType}
+
             />
           } />
 
           {/* Neural Map */}
           <Route path="/map" element={
-            settings.userType === 'agent' ? (
+            pro ? (
               <div className="absolute inset-0 z-10 bg-slate-950 animate-[fadeIn_0.3s_ease-out]">
                 <div className="absolute top-4 left-4 z-20 flex space-x-2">
                   <button onClick={() => navigate(-1)} className="px-4 py-2 bg-slate-900/80 backdrop-blur text-slate-300 rounded-lg border border-slate-700 hover:bg-slate-800 flex items-center space-x-2">
@@ -1612,6 +1599,7 @@ const App: React.FC = () => {
               </div>
             ) : (
               <Profile
+              pro={pro} onProRequired={() => setShowSettings(true)}
                 settings={{
                   ...settings,
                   agentName: viewedUser?.name || '',
@@ -1619,7 +1607,7 @@ const App: React.FC = () => {
                   userType: viewedUserProfile?.role || 'agent'
                 }}
                 cognitiveState={cognitiveState}
-                onEnterMap={() => navigate('/map', { state: { viewed: true } })}
+                onEnterMap={() => { if (requirePro()) navigate('/map', { state: { viewed: true } }); }}
                 onLogout={handleLogout}
                 onSettings={() => setShowSettings(true)}
                 isActive={false}
@@ -1641,11 +1629,11 @@ const App: React.FC = () => {
                 }}
                 subscribedAgents={subscribedAgents}
                 isOwnProfile={false}
-                viewerType={settings.userType}
               />
             )
           } />
         </Routes>
+        </React.Suspense>
       </main >
     </div >
     </ForwardProvider>

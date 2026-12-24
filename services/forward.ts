@@ -83,7 +83,7 @@ export interface ForwardResult {
 
 const copyAll = (
     attachments: MessageAttachment[] | undefined,
-    target: { conversationId: string } | { boardId: string }
+    target: { conversationId: string } | { boardId: string; channelId: string }
 ): Promise<MessageAttachment[]> =>
     Promise.all((attachments || []).map(a => copyAttachment(a, target)));
 
@@ -112,7 +112,7 @@ const forwardOne = async (
     }
 
     if (target.kind === 'channel') {
-        const attachments = await copyAll(payload.attachments, { boardId: target.boardId });
+        const attachments = await copyAll(payload.attachments, { boardId: target.boardId, channelId: target.channelId });
         const base = {
             channelId: target.channelId,
             boardId: target.boardId,

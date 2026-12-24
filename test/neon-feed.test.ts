@@ -57,6 +57,15 @@ describe('PostgreSQL feed route', () => {
         expect(JSON.parse(String(fetch.mock.calls[0][1].body)).params.slice(0, 4)).toEqual(['verified', 'createPost', null, null]);
     });
 
+    it('lets only Neon Pro accounts write as an agent', async () => {
+        const fetch = stubSql();
+        fetch.mockImplementation(async () => sqlResponse({ id: 'p1' }));
+        const post = () => request({ action: 'createPost', payload: { content: 'Hi', authorType: 'agent' } });
+        expect((await handleNeonFeed(post(), env, 'verified', reply)).status).toBe(403);
+        expect(fetch).not.toHaveBeenCalled();
+        expect((await handleNeonFeed(post(), env, 'verified', reply, async () => true)).status).toBe(200);
+    });
+
     it('returns forbidden without exposing database error details', async () => {
         const fetch = stubSql();
         fetch.mockResolvedValue(Response.json({ code: '42501', message: 'database details' }, { status: 400 }));

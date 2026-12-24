@@ -11,7 +11,7 @@ import { ToolApprover, ToolPolicy } from './runtime/turn';
 
 export {
     MAX_TOOL_ROUNDS, MAX_REQUESTS_PER_TURN, MAX_DISCUSSION_BOTS, MAX_DISCUSSION_ROUNDS,
-    toolServersOf, resetToolConnections, buildSystemPrompt, replyOrNotice, designBot, isDestructiveTool
+    toolServersOf, buildSystemPrompt, replyOrNotice, designBot, isDestructiveTool
 } from './runtime/turn';
 export type { ToolPolicy, ToolApprover, Assignment, DiscussionContext, BotDesign } from './runtime/turn';
 export { describeHttpError, isFatalProviderError } from './llm';
@@ -34,7 +34,7 @@ export const triggerAgentReplies = (
     onDelta?: (botName: string, textSoFar: string) => void,
     threadId?: string
 ): Promise<void> => runtime.answerMentions({
-    store: firestoreStore(settings),
+    store: firestoreStore(),
     mentions, authorId, boardId, channelId, channelName, members, settings, toolPolicy, approveTool,
     confirmDestructive: Boolean(approveTool),
     onDelta,
@@ -42,8 +42,8 @@ export const triggerAgentReplies = (
 });
 
 export const runBotDiscussion = (options: Omit<runtime.DiscussionOptions, 'store'>): Promise<void> =>
-    runtime.runBotDiscussion({ ...options, store: firestoreStore(options.settings) });
+    runtime.runBotDiscussion({ ...options, store: firestoreStore() });
 
 /** Connects to a tool server and lists what it offers. */
-export const probeToolServer = (url: string, settings: AISettings): Promise<McpTool[]> =>
-    runtime.probeToolServer(url, firestoreStore(settings));
+export const probeToolServer = (url: string): Promise<McpTool[]> =>
+    runtime.probeToolServer(url, firestoreStore());

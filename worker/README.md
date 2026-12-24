@@ -1,6 +1,12 @@
-# Potok ↔ Pipedream bridge
+# Potok Worker
 
-Gives board bots access to Pipedream Connect's app integrations.
+The Worker runs background meetings with Cloudflare Workflows, stores attachments in R2 and gives board bots access to external tools including Pipedream.
+
+## Run a background meeting locally
+
+Start the emulators, mock model and Vite as described in the [local demo](../README.md#background-meetings). From the repository root, run `npm --prefix worker ci` and `npm --prefix worker run dev:emulator`. This starts Wrangler on port 8788 with the demo Firebase project, local Auth and Firestore endpoints and a development sealing secret. GET `http://127.0.0.1:8788/health` should report `serverTasks: true`. The separate `secretConfigured` field reports whether Pipedream credentials are present.
+
+The browser submits an authenticated `POST /tasks/start`. The Workflow uses the initiator's model credentials and Firebase identity and records progress under `boards/{boardId}/tasks`. Reopening the board restores the subscription. `POST /tasks/cancel` requests a stop. For a deployed task endpoint, configure the Workflow binding, Firebase project ID and web API key, and a sealing secret (`TASK_SEALING_SECRET` or the Pipedream client secret). Set `VITE_TASKS_WORKER_URL` before building the frontend, or configure its fallback `VITE_PIPEDREAM_WORKER_URL`.
 
 ## Why a worker at all
 
@@ -14,22 +20,20 @@ else's id and read their connected accounts. So the token stays here, and the
 user's identity comes from a verified Firebase ID token rather than from the
 request body.
 
-This is not the LLM worker that was removed earlier in the project's history.
-That one held a shared model key and therefore paid for everyone's usage, which
-broke the rule that the person who @mentions a bot pays for it. This worker
-holds no shared resource: each user connects their own Slack, Notion and so on.
+Users connect their own integration accounts through the app's tool catalog.
+The catalog opens Pipedream's hosted connection page for the chosen app.
 
-## Setup
+## Deploy the Pipedream integration
 
 ```bash
 cd worker
-npm install
+npm ci
 npx wrangler login
 npx wrangler secret put PIPEDREAM_CLIENT_SECRET
 npm run deploy
 ```
 
-`PIPEDREAM_CLIENT_SECRET` is the only secret. The client id, project id and
+`PIPEDREAM_CLIENT_SECRET` authenticates the integration. The client id, project id and
 workspace id in `wrangler.toml` are not sensitive.
 
 The secret is shown once when the OAuth client is created, under
@@ -71,6 +75,3 @@ visible in the other. Switch it to `production` before real use and redeploy.
 
 - **No rate limiting.** Any signed-in user can drive the bridge as often as
   they like. Add a per-uid counter in KV before opening this up widely.
-- **Account connection UI is not built yet.** `/pd/connect-token` returns the
-  token and `connectLinkUrl`, but nothing in the app opens that flow, so users
-  have no way to connect an account from inside Potok yet.
