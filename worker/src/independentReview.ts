@@ -27,7 +27,7 @@ const isObject = (x: unknown): x is Record<string, unknown> =>
 async function readBody(request: Request): Promise<unknown> {
     const reader = request.body?.getReader();
     if (!reader) throw new ReviewError('invalid_request', 400);
-    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
     let size = 0;
     let text = '';
     try {
