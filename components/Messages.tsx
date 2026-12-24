@@ -152,6 +152,7 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
 
         if ((!content && files.length === 0) || !activeId || !currentUid) return;
 
+        history.follow();
         setDraft('');
         setPending([]);
         setError(null);

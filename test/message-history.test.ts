@@ -39,6 +39,8 @@ it('anchors a visible row on prepend and append, and ignores an old chat after s
         expect(el.scrollTop).toBe(20);
         act(() => receive(['old', 'a', 'b', 'c', 'd']));
         expect(el.scrollTop).toBe(120);
+        act(() => state.follow());
+        expect(el.scrollTop).toBe(300);
         const late = receive;
         act(() => root.render(createElement(Chat, { listen: next => subscribe(next) })));
         await act(async () => { receive(['new chat']); finish(); late(['wrong chat']); });

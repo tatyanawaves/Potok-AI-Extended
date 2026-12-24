@@ -79,11 +79,17 @@ export function useBoardMeetings(uid: string | undefined, boardId: string | null
         for (const request of queue.current.splice(0)) request.resolve(false);
     }, [uid]);
 
-    function answerToolApproval(answer: boolean) {
+    /** `remembered`: the answer also settles the same request already waiting from a parallel step. */
+    function answerToolApproval(answer: boolean, remembered = false) {
         const first = queue.current[0];
         if (!first || first !== pendingTool || localScope !== scope) return;
         queue.current.shift();
         first.resolve(answer);
+        if (remembered) queue.current = queue.current.filter(next => {
+            if (next.bot !== first.bot || next.tool !== first.tool || next.foreign !== first.foreign) return true;
+            next.resolve(answer);
+            return false;
+        });
         setPendingTool(queue.current[0] ?? null);
     }
 

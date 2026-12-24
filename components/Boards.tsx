@@ -248,9 +248,11 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     };
 
     const answerToolApproval = (allowed: boolean) => {
+        let remembered = false;
         if (pendingTool && rememberAnswer && onUpdateSettings) {
             const decision = allowed ? 'allow' : 'deny';
             if (canRemember(decision, pendingTool.foreign)) {
+                remembered = true;
                 const boardName = boards.find(b => b.id === pendingTool.boardId)?.name || '';
                 onUpdateSettings({
                     ...settingsNow.current,
@@ -259,9 +261,14 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                 });
             }
         }
-        if (meetingTool) { answerMeetingTool(allowed); return; }
-        toolQueue[0]?.resolve(allowed);
-        setToolQueue(queue => queue.slice(1));
+        if (meetingTool) { answerMeetingTool(allowed, remembered); return; }
+        const first = toolQueue[0];
+        if (!first) return;
+        // A remembered answer also settles the same request already waiting.
+        const settled = toolQueue.filter(item => item === first || (remembered && item.boardId === first.boardId
+            && item.bot === first.bot && item.tool === first.tool && item.foreign === first.foreign));
+        settled.forEach(item => item.resolve(allowed));
+        setToolQueue(queue => queue.filter(item => !settled.includes(item)));
     };
 
     useEffect(() => {
@@ -842,6 +849,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             }
 
             if (auth.currentUser?.uid !== currentUid) return;
+            if (!threadId && isCurrent()) history.follow();
             const sent = await sendMessage({
                 channelId: activeChannelId,
                 boardId: activeBoard.id!,

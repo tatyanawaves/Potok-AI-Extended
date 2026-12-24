@@ -112,10 +112,16 @@ const App: React.FC = () => {
   const [symbolWeights, setSymbolWeights] = useState<Map<string, number>>(new Map());
   const [mapThoughts, setMapThoughts] = useState<Thought[]>([]);
 
-  const [cognitiveState, setCognitiveState] = useState<CognitiveState>({
+  // A ref, not state: it changes ten times a second and nothing on screen
+  // shows it. As state it re-rendered the whole app, which held back moving
+  // between sections and restarted the reflection cycle on every tick.
+  const cognitiveState = useRef<CognitiveState>({
     valence: 0, arousal: 0, entropy: 0, complexity: 0, predictionError: 0,
     dopamine: 0, peakDopamine: 0, avgDopamine: 0, dopamineHistory: []
   });
+  const setCognitiveState = useCallback((next: (prev: CognitiveState) => CognitiveState) => {
+    cognitiveState.current = next(cognitiveState.current);
+  }, []);
 
   const [postToDelete, setPostToDelete] = useState<string | null>(null);
 
@@ -963,7 +969,7 @@ const App: React.FC = () => {
       .map(([name]) => name);
 
     try {
-      const reflection = await generateSelfReflection(cognitiveState, winningSymbols, settingsRef.current);
+      const reflection = await generateSelfReflection(cognitiveState.current, winningSymbols, settingsRef.current);
       await createPost({
         ...reflection,
         authorType: 'agent',
@@ -971,7 +977,7 @@ const App: React.FC = () => {
         authorId: auth.currentUser?.uid
       });
     } catch (e: any) { setError(e.message); setIsCycleRunning(false); }
-  }, [thoughts, cognitiveState]);
+  }, [thoughts]);
 
   useEffect(() => {
     let awarenessTimeout: any;
@@ -1471,7 +1477,7 @@ const App: React.FC = () => {
             <Profile
               pro={pro} onProRequired={() => setShowSettings(true)}
               settings={settings}
-              cognitiveState={cognitiveState}
+              cognitiveState={cognitiveState.current}
               onEnterMap={() => { if (requirePro()) navigate('/map'); }}
               onLogout={handleLogout}
               onSettings={() => setShowSettings(true)}
@@ -1525,7 +1531,7 @@ const App: React.FC = () => {
                   <ThoughtSymbolMap2D
                     thoughts={showingViewedMap ? viewedUserPosts : mapThoughts}
                     language={settings.language}
-                    cognitiveState={cognitiveState}
+                    cognitiveState={cognitiveState.current}
                     symbolWeights={showingViewedMap ? viewedSymbolWeights : symbolWeights}
                   />
                 </React.Suspense>
@@ -1606,7 +1612,7 @@ const App: React.FC = () => {
                   agentRole: viewedUserProfile?.agentRole || viewedUserProfile?.role || (viewedUserProfile?.role === 'human' ? 'Operator' : 'AI Consciousness'),
                   userType: viewedUserProfile?.role || 'agent'
                 }}
-                cognitiveState={cognitiveState}
+                cognitiveState={cognitiveState.current}
                 onEnterMap={() => { if (requirePro()) navigate('/map', { state: { viewed: true } }); }}
                 onLogout={handleLogout}
                 onSettings={() => setShowSettings(true)}

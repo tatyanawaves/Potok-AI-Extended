@@ -79,6 +79,11 @@ export function useMessageHistory<T>(subscribe: (next: HistoryListener<T>, fail:
             el.scrollTop += anchor.current.node.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.current.top;
         }
     }
+    /** After sending: go to the end and stay there, even when older messages were being read. */
+    function follow() {
+        pinned.current = true;
+        restore();
+    }
     useLayoutEffect(restore, [rows, status]);
-    return { rows, status, load, scrollProps: { ref: container, onScroll, onLoadCapture: restore } };
+    return { rows, status, load, follow, scrollProps: { ref: container, onScroll, onLoadCapture: restore } };
 }

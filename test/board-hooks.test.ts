@@ -119,6 +119,23 @@ it('keeps a local discussion in its channel and resolves a pending tool on stop'
     expect(orchestrator.runOrchestration).toHaveBeenCalledOnce();
 });
 
+it('a remembered answer settles the same request from a parallel step, and no other', async () => {
+    const answers: Record<string, boolean> = {};
+    vi.mocked(agents.runBotDiscussion).mockImplementation(async options => {
+        const ask = (id: string, tool: string, reason?: 'foreign') =>
+            options.approveTool!('Bot', tool, {}, reason).then(ok => { answers[id] = ok; });
+        await Promise.all([ask('first', 'clock'), ask('same', 'clock'), ask('foreign', 'clock', 'foreign'), ask('other', 'mail')]);
+    });
+    visit('a');
+    let finished!: Promise<void>;
+    await act(async () => { finished = meetings.startMeeting(meeting, vi.fn()); });
+    await act(async () => meetings.answerToolApproval(true, true));
+    expect(answers).toEqual({ first: true, same: true });
+    expect(meetings.pendingTool?.foreign).toBe(true);
+    await act(async () => { meetings.stopMeeting(); await finished; });
+    expect(answers).toEqual({ first: true, same: true, foreign: false, other: false });
+});
+
 it('keeps the draft open after a failed server launch', async () => {
     visit('a');
     vi.mocked(tasks.startServerTask).mockRejectedValueOnce(Error('unconfirmed'));
