@@ -8,7 +8,7 @@ if (!Number.isFinite(cutoff) || cutoff > Date.now()) {
 
 const token = process.env.NEON_MIGRATION_ACCESS_TOKEN;
 if (!token) throw new Error('An authorized Google OAuth access token is required.');
-const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'x-goog-user-project': project };
 
 async function request(url, options) {
     const response = await fetch(url, { ...options, headers });
