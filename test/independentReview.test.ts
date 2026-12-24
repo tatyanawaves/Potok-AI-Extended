@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleIndependentReview, type ReviewEnv } from '../worker/src/independentReview';
 
 const id = '172525b8-abc0-4059-acf4-b65469e27212';
-const key = '172525b8-abc0-4059-acf4-b65469e27213';
+const key = crypto.randomUUID();
 const env: ReviewEnv = {
     FIREBASE_PROJECT_ID: 'review-fixture',
     NEON_REVIEW_DATABASE_URL: 'postgresql://fixture:test-only@fixture.neon.tech/staging'
