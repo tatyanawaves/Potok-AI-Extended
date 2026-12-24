@@ -13,9 +13,9 @@ FIREBASE_PROJECT_ID = "neon-extended"
 # use it to renew the starting user's sign-in. Not a secret.
 FIREBASE_WEB_API_KEY = "AIzaSyA7v4-9qGp-3rLSaATnLBqi46m_Wvliado"
 
-PIPEDREAM_PROJECT_ID = "proj_73sJdl7"
-PIPEDREAM_CLIENT_ID = "AlIRbtjBsD6mmQuM4_vrZ7HVl67Z9Bpg63Bij8pawI8"
-PIPEDREAM_ENVIRONMENT = "development"
+PIPEDREAM_PROJECT_ID = "proj_0psMDOJ"
+PIPEDREAM_CLIENT_ID = "XX8nltZbgojXWlrKVQPEnpqKSlBXDaB1gyV00sFukeM"
+PIPEDREAM_ENVIRONMENT = "production"
 
 # `npm run dev` serves over HTTPS (basicSsl), so https://localhost:3000 is the
 # origin the browser actually sends — without it attachments fail locally with
@@ -24,7 +24,7 @@ PIPEDREAM_ENVIRONMENT = "development"
 # Workers Free plan's cap; on Workers Paid raise it to 10000.
 SUBREQUEST_LIMIT = "50"
 
-ALLOWED_ORIGINS = "https://localhost:3000,http://localhost:3000,https://localhost:3001,http://localhost:3001,https://neon-extended.web.app,https://neon-extended.firebaseapp.com"
+ALLOWED_ORIGINS = "https://localhost:3000,http://localhost:3000,https://localhost:3001,http://localhost:3001,https://neon-extended.web.app,https://neon-extended.firebaseapp.com,https://neonsignal.vercel.app,https://potok-ai-extended.vercel.app"
 
 # Attachment storage. Firebase Storage needs the Blaze plan, which this project
 # is not on; R2's free tier covers this and the worker already authenticates.
