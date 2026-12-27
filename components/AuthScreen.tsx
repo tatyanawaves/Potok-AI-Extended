@@ -195,13 +195,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
         allowBoardUse: true
       });
 
-      const grant = await fetch(`http://127.0.0.1:8080/v1/projects/demo-potok/databases/(default)/documents/entitlements/${encodeURIComponent(user.uid)}`, {
-        method: 'PATCH',
-        headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fields: { proUntilMs: { integerValue: String(Date.now() + 86_400_000) } } })
-      });
-      if (!grant.ok) throw new Error('Не удалось создать тестовый доступ Pro');
-
       onAuthorize(testSettings);
     } catch (err: any) {
       setError(`Тестовый вход не удался: ${err?.message || err}. Запущены ли эмуляторы (npm run emulators)?`);

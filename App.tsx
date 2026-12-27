@@ -72,7 +72,7 @@ const App: React.FC = () => {
     setIsAuthorized(false);
   }, []);
   const { thoughts, setThoughts, feedUid } = useThoughtFeed(onSessionEnded);
-  const pro = useProAccess(feedUid);
+  const { pro, trialUntil } = useProAccess(feedUid);
   const proRef = useRef(false);
   proRef.current = pro;
   const requirePro = () => {
@@ -1188,7 +1188,7 @@ const App: React.FC = () => {
     <ConfirmProvider language={settings.language}>
     <ForwardProvider settings={settings} followedProfiles={followedProfiles}>
     <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col font-sans overflow-clip relative">
-      {showSettings && feedUid && <SettingsModal key={feedUid} pro={pro}
+      {showSettings && feedUid && <SettingsModal key={feedUid} pro={pro} trialUntil={trialUntil}
         settings={{ ...settings, mcpTokens: readMcpTokens(feedUid) }}
         onSave={({ mcpTokens, ...updated }: AISettings) => {
           if (feedUid !== auth.currentUser?.uid) return;

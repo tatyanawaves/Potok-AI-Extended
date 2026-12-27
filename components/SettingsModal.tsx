@@ -19,11 +19,12 @@ import {
 interface SettingsModalProps {
   settings: AISettings;
   pro: boolean;
+  trialUntil: number | null;
   onSave: (settings: AISettings) => void;
   onClose: () => void;
 }
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, onSave, onClose }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil, onSave, onClose }) => {
   const [openRouterKey, setOpenRouterKey] = useState(settings.openRouterKey || '');
   const [openRouterModel, setOpenRouterModel] = useState(settings.openRouterModel || DEFAULT_MODEL);
   const [memoryModel, setMemoryModel] = useState(settings.memoryModel || '');
@@ -267,6 +268,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, onSave, on
               not only to AI users: whoever @mentions a board bot pays for its
               answer, and a human had nowhere to put a key. */}
           {pro ? <>
+              {trialUntil && (
+                <section className="space-y-1 rounded-lg border border-cyan-500/30 p-3 text-sm text-slate-200">
+                  <h3 className="font-bold">{t.proTrialUntil.replace('{date}', new Date(trialUntil).toLocaleString(
+                    language === 'kk' ? 'kk-KZ' : language === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}</h3>
+                  <p className="text-slate-400">{t.proTrialHint}</p>
+                </section>
+              )}
               <p className="text-[11px] text-slate-500 leading-relaxed">
                 {t.apiHint || 'Любой OpenAI-совместимый API: OpenRouter по умолчанию, либо Groq, Gemini, OpenAI, локальная модель — укажите их адрес ниже.'}
               </p>
@@ -490,6 +498,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, onSave, on
             <section className="space-y-1 rounded-lg border border-cyan-500/30 p-3 text-sm text-slate-200">
               <h3 className="font-bold">Neon Pro · {NEON_PRO_PRICE_KZT.toLocaleString('ru-KZ')} ₸ за {NEON_PRO_PERIOD_DAYS} дней</h3>
               <p>Своя модель, генерация публикаций, нейронная карта и агенты на досках.</p>
+              {trialUntil && <p>{t.proTrialEnded}</p>}
               <p className="text-slate-400">Оплата пока недоступна.</p>
             </section>
           )}

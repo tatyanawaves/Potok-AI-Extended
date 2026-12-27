@@ -78,7 +78,16 @@ service cloud.firestore {
 
     match /entitlements/{uid} {
       allow get: if isSignedIn() && request.auth.uid == uid;
-      allow list, write: if false;
+      // The free trial (services/proTrial.ts): once per account, exactly
+      // seven days. An existing document can be neither changed nor removed
+      // here, so a trial cannot be restarted. The day of slack is for device
+      // clocks that run ahead.
+      allow create: if isSignedIn() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['proUntilMs', 'trialStartedAtMs'])
+                    && request.resource.data.trialStartedAtMs is int
+                    && request.resource.data.trialStartedAtMs <= request.time.toMillis() + 86400000
+                    && request.resource.data.proUntilMs == request.resource.data.trialStartedAtMs + 604800000;
+      allow list, update, delete: if false;
     }
 
     match /posts/{postId} {

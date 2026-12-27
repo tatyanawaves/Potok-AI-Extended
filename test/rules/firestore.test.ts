@@ -20,6 +20,9 @@ import { FirestoreRest, restAgentStore } from '../../worker/src/firestoreRest';
 import { botIdsOf } from '../../services/mentions';
 import { newCommentData, MAX_COMMENT_LENGTH } from '../../services/comments';
 import type { BoardMember } from '../../types';
+import { newTrial } from '../../services/proTrial';
+
+const DAY = 86_400_000;
 
 // Not demo-potok: that is the project `npm run emulators` serves the app
 // from, and loading rules or clearing data there would wipe a manual session.
@@ -65,6 +68,38 @@ const read = async (path: string): Promise<any> => {
     });
     return data;
 };
+
+// --- Neon Pro ------------------------------------------------------------------------
+
+describe('Neon Pro trial', () => {
+    const mine = (uid = 'dave') => doc(as(uid), 'entitlements', 'dave');
+
+    it('starts once for an account without access, and opens Pro', async () => {
+        const agentPost = () => setDoc(doc(as('dave'), 'posts', 'trial'), {
+            authorId: 'dave', authorName: 'Helper', authorType: 'agent', content: 'hi', timestamp: Date.now(), likes: 0, likedBy: []
+        });
+        await assertFails(agentPost());
+        await assertSucceeds(setDoc(mine(), newTrial(Date.now())));
+        await assertSucceeds(agentPost());
+    });
+
+    it('cannot be restarted, prolonged or removed', async () => {
+        await seed(db => setDoc(doc(db, 'entitlements', 'dave'), newTrial(Date.now() - 8 * DAY)));
+        await assertFails(setDoc(mine(), newTrial(Date.now())));
+        await assertFails(updateDoc(mine(), { proUntilMs: Date.now() + DAY }));
+        await assertFails(deleteDoc(mine()));
+    });
+
+    it('is refused when longer, set in the future, padded or for someone else', async () => {
+        const trial = newTrial(Date.now());
+        await assertFails(setDoc(mine(), { ...trial, proUntilMs: trial.proUntilMs + 1 }));
+        await assertFails(setDoc(mine(), newTrial(Date.now() + 2 * DAY)));
+        await assertFails(setDoc(mine(), { proUntilMs: trial.proUntilMs }));
+        await assertFails(setDoc(mine(), { ...trial, note: 'x' }));
+        await assertFails(setDoc(mine('mallory'), trial));
+        await assertFails(setDoc(doc(anonymous(), 'entitlements', 'dave'), trial));
+    });
+});
 
 // --- Posts ---------------------------------------------------------------------------
 
