@@ -8,6 +8,7 @@ import { isBot, parseMentions, botIdsOf, botIdsInSync } from './mentions';
 import { purgeStoredFiles, removeAttachments } from './attachments';
 import { purgeBoardData } from './boardCleanup';
 import { listenWithRetry } from './listen';
+import { withdrawInvites } from './invites';
 import { Board, BoardChannel, BoardMember, BoardMessage } from '../types';
 
 /**
@@ -224,6 +225,9 @@ export const removeMember = async (boardId: string, memberId: string) => {
     if (member.role === 'owner') {
         throw new Error('Cannot remove the board owner');
     }
+
+    // Someone removed would otherwise come straight back through the link.
+    if (!isBot(member)) await withdrawInvites(db, boardId);
 
     await updateDoc(doc(db, 'boards', boardId), {
         members: board.members.filter(m => m.id !== memberId),
