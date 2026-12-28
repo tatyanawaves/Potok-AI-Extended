@@ -11,6 +11,7 @@
  * from it as needed.
  */
 
+import { tell } from './messages';
 import type { SignedFields } from '../../services/botSignature';
 import type { AgentStore } from '../../services/runtime/store';
 import type { BoardMessage } from '../../types';
@@ -56,7 +57,7 @@ export class TokenSource {
 
         const data: any = await response.json().catch(() => ({}));
         if (!response.ok || !data.id_token) {
-            throw new Error(`Не удалось обновить вход: ${data?.error?.message || response.status}`);
+            throw new Error(tell().signInNotRenewed(data?.error?.message || response.status));
         }
 
         this.idToken = data.id_token;

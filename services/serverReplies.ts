@@ -5,7 +5,7 @@ import { AISettings, BoardMember, BoardMessage } from '../types';
 import { dailyLimitOf } from './spendLimit';
 import { toolServersOf } from './runtime/turn';
 import { verifyReply, needsSignature } from './botSignature';
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 /**
  * Bot replies written and signed by the worker (worker/src/botReplies.ts),
@@ -39,7 +39,7 @@ export const replyOnServer = async (options: {
     const post = async (path: string, body: unknown) => fetch(`${WORKER}${path}`, {
         signal: deadline.signal,
         method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        headers: { 'Accept-Language': uiLanguage(), Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     const failure = async (response: Response) => {

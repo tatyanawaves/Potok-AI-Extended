@@ -1,3 +1,4 @@
+import { uiLanguage } from './uiMessages';
 import { auth } from './firebase';
 
 /**
@@ -30,7 +31,7 @@ const post = async (path: string, body: unknown = {}): Promise<any> => {
     const response = await fetch(`${PIPEDREAM_WORKER_URL}${path}`, {
         method: 'POST',
         headers: {
-            'Authorization': `Bearer ${await user.getIdToken()}`,
+            'Accept-Language': uiLanguage(), 'Authorization': `Bearer ${await user.getIdToken()}`,
             'Content-Type': 'application/json'
         },
         body: JSON.stringify(body)

@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Code sandboxes for bots — E2B or Daytona — on each user's own API key.
  *
@@ -92,11 +93,11 @@ const validateKey = async (provider: Provider, key: string): Promise<void> => {
     const r = provider === 'daytona'
         ? await fetch(`${DAYTONA_API}/sandbox?limit=1`, { headers: { Authorization: `Bearer ${key}` } })
         : await fetch(`${E2B_API}/sandboxes`, { headers: { 'X-API-KEY': key } });
-    if (!r.ok) await failed(r, provider === 'daytona' ? 'Daytona не принял ключ' : 'E2B не принял ключ');
+    if (!r.ok) await failed(r, tell().keyRefused(provider === 'daytona' ? 'Daytona' : 'E2B'));
 };
 
 export const handleKeySet = async (request: Request, env: SandboxEnv, uid: string, json: Json): Promise<Response> => {
-    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: 'Key storage is not enabled on this worker' }, 501);
+    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: tell().notEnabled }, 501);
     const body: any = await request.json().catch(() => ({}));
     if (!isKeyKind(body.provider) || typeof body.key !== 'string' || !body.key.trim()) {
         return json({ error: 'provider (e2b|daytona|gcp) and key are required' }, 400);
@@ -133,7 +134,7 @@ export const handleKeyDelete = async (request: Request, env: SandboxEnv, uid: st
 /** The user's Cloud Run configuration, or an error that says how to add it. */
 export const userGcp = async (env: SandboxEnv, uid: string): Promise<GcpConfig> => {
     const sealed = await env.CONNECTOR_TOKENS?.get(keyName(uid, 'gcp'));
-    if (!sealed) throw new Error('Google Cloud не подключён — добавьте ключ сервисного аккаунта в Настройках Potok');
+    if (!sealed) throw new Error(tell().noGoogleCloud);
     return JSON.parse(await open<string>(sealed, secretOf(env))) as GcpConfig;
 };
 
@@ -235,7 +236,7 @@ const ensureDaytona = async (env: SandboxEnv, uid: string, key: string, board?: 
                 ? { labels: { app: 'potok', board }, autoStopInterval: 15, autoDeleteInterval: -1 }
                 : { labels: { app: 'potok' }, autoStopInterval: 15, autoDeleteInterval: 120 })
         });
-        if (!r.ok) await failed(r, 'Daytona: не удалось создать песочницу');
+        if (!r.ok) await failed(r, tell().sandboxNotCreated('Daytona'));
         const s: any = await r.json();
         box = { id: s.id, toolbox: String(s.toolboxProxyUrl || 'https://proxy.app.daytona.io/toolbox').replace(/\/$/, '') };
     }
@@ -244,9 +245,9 @@ const ensureDaytona = async (env: SandboxEnv, uid: string, key: string, board?: 
     let started = false;
     for (let i = 0; i < 30 && !started; i++) {
         const s = await daytonaState(key, box.id);
-        if (!s) throw new Error('Daytona: машина пропала, повторите команду');
+        if (!s) throw new Error(tell().machineGone);
         if (s.state === 'started') started = true;
-        else if (s.state === 'error' || s.state === 'build_failed') throw new Error(`Daytona: ${s.errorReason || 'sandbox failed'}`);
+        else if (s.state === 'error' || s.state === 'build_failed') throw new Error(`Daytona: ${s.errorReason || tell().sandboxFailed}`);
         else {
             if (s.state === 'stopped' || s.state === 'archived') {
                 await fetch(`${DAYTONA_API}/sandbox/${box.id}/start`, { method: 'POST', headers: daytonaAuth(key) });
@@ -254,7 +255,7 @@ const ensureDaytona = async (env: SandboxEnv, uid: string, key: string, board?: 
             await new Promise(r => setTimeout(r, 2000));
         }
     }
-    if (!started) throw new Error('Daytona: машина ещё запускается, повторите через минуту');
+    if (!started) throw new Error(tell().machineStarting);
 
     box.verifiedAt = Date.now();
     await kv.put(name, JSON.stringify(box), board ? undefined : REUSE_SECONDS);
@@ -331,7 +332,7 @@ const daytonaBackend = (key: string, box: DaytonaBox, rememberHome?: (home: stri
     };
 };
 
-/** Lists one folder of the machine as JSON, for the board's "Компьютер" panel. */
+/** Lists one folder of the machine as JSON, for the board's Computer panel. */
 const LIST_SCRIPT = [
     'import os, sys, json',
     "p = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else '~')",
@@ -355,19 +356,19 @@ export const MAX_PORT = 65535;
  * closePreview.
  */
 const openPreview = async (key: string, box: DaytonaBox, port: number): Promise<string> => {
-    if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) throw new Error(`Порт должен быть числом от ${MIN_PORT} до ${MAX_PORT}`);
+    if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) throw new Error(tell().portRange(MIN_PORT, MAX_PORT));
     const pub = await fetch(`${DAYTONA_API}/sandbox/${box.id}/public/true`, { method: 'POST', headers: daytonaAuth(key) });
-    if (!pub.ok) await failed(pub, 'Daytona: не удалось открыть доступ');
+    if (!pub.ok) await failed(pub, tell().accessNotOpened);
     const r = await fetch(`${DAYTONA_API}/sandbox/${box.id}/ports/${port}/preview-url`, { headers: daytonaAuth(key) });
-    if (!r.ok) await failed(r, 'Daytona: нет адреса для порта');
+    if (!r.ok) await failed(r, tell().noPortAddress);
     const data: any = await r.json();
-    if (!data.url) throw new Error('Daytona не вернул адрес');
+    if (!data.url) throw new Error(tell().noAddress);
     return String(data.url);
 };
 
 const closePreview = async (key: string, box: DaytonaBox): Promise<void> => {
     const r = await fetch(`${DAYTONA_API}/sandbox/${box.id}/public/false`, { method: 'POST', headers: daytonaAuth(key) });
-    if (!r.ok) await failed(r, 'Daytona: не удалось закрыть доступ');
+    if (!r.ok) await failed(r, tell().accessNotClosed);
 };
 
 /**
@@ -380,7 +381,7 @@ export const handleMachine = async (
     const body: any = await request.json().catch(() => ({}));
     const board = String(body.board || '');
     if (!BOARD_ID.test(board)) return json({ error: 'board is required' }, 400);
-    if (!env.CONNECTOR_TOKENS) return json({ error: 'Key storage is not enabled on this worker' }, 501);
+    if (!env.CONNECTOR_TOKENS) return json({ error: tell().notEnabled }, 501);
     const key = await userKey(env, uid, 'daytona');
     if (!key) return json({ key: false }, 200);
 
@@ -401,11 +402,11 @@ export const handleMachine = async (
             try {
                 return json({ key: true, exists: true, state: 'started', ...JSON.parse(out) }, 200);
             } catch {
-                return json({ error: out.slice(0, 300) || 'Не удалось прочитать папку' }, 502);
+                return json({ error: out.slice(0, 300) || tell().folderUnread }, 502);
             }
         }
         case 'download': {
-            if (!box) return json({ error: 'У доски ещё нет компьютера' }, 404);
+            if (!box) return json({ error: tell().noComputer }, 404);
             const running = await ensureDaytona(env, uid, key, board);
             const r = await fetch(`${running.toolbox}/${running.id}/files/download?path=${encodeURIComponent(path)}`, { headers: daytonaAuth(key) });
             if (!r.ok) await failed(r, 'Daytona download');
@@ -430,7 +431,7 @@ export const handleMachine = async (
         case 'delete': {
             if (box) {
                 const r = await fetch(`${DAYTONA_API}/sandbox/${box.id}`, { method: 'DELETE', headers: daytonaAuth(key) });
-                if (!r.ok && r.status !== 404) await failed(r, 'Daytona: не удалось удалить машину');
+                if (!r.ok && r.status !== 404) await failed(r, tell().machineNotDeleted);
                 await kv.delete(machineName(uid, board));
             }
             return json({ ok: true }, 200);
@@ -462,7 +463,7 @@ const e2b = async (env: SandboxEnv, uid: string, key: string): Promise<Backend> 
             method: 'POST', headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
             body: JSON.stringify({ templateID: E2B_TEMPLATE, timeout: REUSE_SECONDS, metadata: { app: 'potok' } })
         });
-        if (!r.ok) await failed(r, 'E2B: не удалось создать песочницу');
+        if (!r.ok) await failed(r, tell().sandboxNotCreated('E2B'));
         const s: any = await r.json();
         box = { id: s.sandboxID, domain: s.domain || 'e2b.app', token: s.envdAccessToken };
     }
@@ -511,7 +512,7 @@ const e2b = async (env: SandboxEnv, uid: string, key: string): Promise<Backend> 
             const full = resolvePath(path, await homeDir());
             const out = await execute(`import os\nos.makedirs(os.path.dirname(${py(full)}) or "/", exist_ok=True)\nopen(${py(full)}, "w", encoding="utf-8").write(${py(content)})\nprint("saved", os.path.getsize(${py(full)}))`);
             // Said "Saved" only when the file is there.
-            if (!/saved \d+/.test(out)) throw new Error(`Не удалось записать ${full}: ${out.slice(0, 500)}`);
+            if (!/saved \d+/.test(out)) throw new Error(tell().notWritten(full, out.slice(0, 500)));
             return `Saved ${full} (${content.length} chars)`;
         },
         readFile: async path => execute(`print(open(${py(resolvePath(path, await homeDir()))}, encoding="utf-8").read())`),
@@ -531,7 +532,7 @@ open(${py(path)}, "wb").write(base64.b64decode(${py(btoa(binary))}))`);
 
 const backendFor = async (env: SandboxEnv, uid: string, provider: Provider, board?: string): Promise<Backend> => {
     const key = await userKey(env, uid, provider);
-    if (!key) throw new Error(`Ключ ${provider === 'e2b' ? 'E2B' : 'Daytona'} не сохранён — добавьте его в Настройках Potok`);
+    if (!key) throw new Error(tell().noSandboxKey(provider === 'e2b' ? 'E2B' : 'Daytona'));
     if (provider !== 'daytona') return e2b(env, uid, key);
     const box = await ensureDaytona(env, uid, key, board);
     const name = board ? machineName(uid, board) : boxName(uid, 'daytona');
@@ -603,7 +604,7 @@ export const sandboxTools = (
             inputSchema: { type: 'object', properties: { port: { type: 'number' } }, required: ['port'] },
             run: async a => {
                 const key = await userKey(env, uid, 'daytona');
-                if (!key) throw new Error('Ключ Daytona не сохранён');
+                if (!key) throw new Error(tell().noSandboxKey('Daytona'));
                 return `Preview: ${await openPreview(key, await ensureDaytona(env, uid, key, board), Number(a.port))}`;
             }
         });
@@ -616,10 +617,10 @@ export const sandboxTools = (
             inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] },
             run: async a => {
                 const key = String(a.key || '');
-                if (!key.startsWith(`board/${board}/`)) throw new Error('Это вложение не из этой доски');
-                if (!(await files.mayRead(board))) throw new Error('Нет доступа к файлам этой доски');
+                if (!key.startsWith(`board/${board}/`)) throw new Error(tell().foreignAttachment);
+                if (!(await files.mayRead(board))) throw new Error(tell().noFileAccess);
                 const object = await files.get(key);
-                if (!object) throw new Error('Вложение не найдено');
+                if (!object) throw new Error(tell().noAttachment);
                 const name = key.slice(key.lastIndexOf('/') + 1).replace(/^[0-9a-f-]{36}-/, '') || 'file';
                 const path = await (await get()).writeBytes(name, await object.arrayBuffer());
                 return `Saved ${path}`;

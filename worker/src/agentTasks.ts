@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Server tasks: an orchestrated meeting that runs in this worker instead of a
  * browser tab, so it goes on when the tab closes and survives restarts.
@@ -208,7 +209,7 @@ type Json = (body: unknown, status: number) => Response;
 export const handleTaskStart = async (
     request: Request, env: TaskEnv, uid: string, idToken: string, json: Json
 ): Promise<Response> => {
-    if (!env.AGENT_TASKS) return json({ error: 'Server tasks are not enabled on this worker' }, 501);
+    if (!env.AGENT_TASKS) return json({ error: tell().notEnabled }, 501);
     if (!sealingSecret(env)) return json({ error: 'Server tasks are not configured: no sealing secret' }, 501);
 
     const body: any = await request.json().catch(() => ({}));
@@ -221,16 +222,16 @@ export const handleTaskStart = async (
     const tokens = new TokenSource(firestoreConfig(env), refreshToken);
     const fresh = await tokens.get();
     if (decodePayload(fresh).user_id !== uid && decodePayload(fresh).sub !== uid) {
-        return json({ error: 'The refresh token belongs to another account' }, 403);
+        return json({ error: tell().otherAccount }, 403);
     }
 
     // Read as the caller: the board's rules answer "is this person a member".
     const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
     if (!await hasPro(asCaller, uid)) {
-        return json({ error: 'Neon Pro is required' }, 403);
+        return json({ error: tell().proRequired }, 403);
     }
     const board = await asCaller.get(`boards/${boardId}`).catch(() => null);
-    if (!board) return json({ error: 'Board not found or you are not a member' }, 403);
+    if (!board) return json({ error: tell().noBoard }, 403);
 
     const members: BoardMember[] = board.data.members || [];
     const bots = members.filter(m => isBot(m) && (!Array.isArray(botIds) || botIds.includes(m.id)));
@@ -249,7 +250,7 @@ export const handleTaskStart = async (
     const path = taskPath(boardId, taskId);
     let record = await asCaller.get(path);
     if (!record) {
-        if (!bots.length) return json({ error: 'No bots selected' }, 400);
+        if (!bots.length) return json({ error: tell().noBots }, 400);
         const now = Date.now();
         try {
             await asCaller.create(`boards/${boardId}/tasks`, {
@@ -264,14 +265,14 @@ export const handleTaskStart = async (
         }
         record ??= await asCaller.get(path);
     }
-    if (!record) return json({ error: 'Task reservation unavailable' }, 503);
+    if (!record) return json({ error: tell().taskUnavailable }, 503);
     if (record.data.startedBy !== uid || record.data.intent !== intent) {
         return json({ error: 'Operation id already belongs to another request' }, 409);
     }
     if (record.data.status !== 'unconfirmed') return json({ taskId }, 200);
-    if (board.data.deleting || record.data.cancelRequested) return json({ error: 'Task is being removed or stopped' }, 409);
+    if (board.data.deleting || record.data.cancelRequested) return json({ error: tell().beingRemoved }, 409);
 
-    if (!bots.length) return json({ error: 'No bots selected' }, 400);
+    if (!bots.length) return json({ error: tell().noBots }, 400);
     const params: TaskParams = {
         taskId, boardId, channelId,
         ...(typeof body.brief === 'string' ? { brief: {
@@ -303,7 +304,7 @@ export const handleTaskStart = async (
         // Duplicate creation and a lost response can both mean the workflow exists.
         const instance = await env.AGENT_TASKS.get(taskId).then(handle => handle.status()).catch(() => null);
         if (!instance || instance.status === 'unknown') {
-            return json({ error: 'Запуск не подтверждён. Повторите отправку этой задачи.' }, 503);
+            return json({ error: tell().startUnconfirmed }, 503);
         }
         if (['errored', 'terminated', 'complete'].includes(instance.status)) {
             const status = instance.status === 'complete' ? 'done' : instance.status === 'terminated' ? 'stopped' : 'failed';

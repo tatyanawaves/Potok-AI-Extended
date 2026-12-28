@@ -13,7 +13,7 @@
  * server-side proxy.
  */
 
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const CLIENT_INFO = { name: 'potok', version: '1.0.0' };
@@ -102,6 +102,8 @@ const rpc = async (
     isNotification = false
 ): Promise<any> => {
     const headers: Record<string, string> = {
+        // Never refused by CORS; our own server answers in this language.
+        'Accept-Language': uiLanguage(),
         'Content-Type': 'application/json',
         'Accept': 'application/json, text/event-stream',
         'MCP-Protocol-Version': PROTOCOL_VERSION
@@ -140,6 +142,8 @@ const rpc = async (
 /** Handshakes with the server and lists what it can do. */
 export const connect = async (url: string, token?: string, mcpFetch: FetchLike = networkFetch): Promise<McpConnection> => {
     const headers: Record<string, string> = {
+        // Never refused by CORS; our own server answers in this language.
+        'Accept-Language': uiLanguage(),
         'Content-Type': 'application/json',
         'Accept': 'application/json, text/event-stream',
         'MCP-Protocol-Version': PROTOCOL_VERSION

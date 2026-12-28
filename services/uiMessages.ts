@@ -385,9 +385,14 @@ const kk: Messages = {
 
 export const MESSAGES: Record<string, Messages> = { ru, en, kk };
 
-/** The language chosen in Settings; Russian on the server and before a choice. */
-const uiLanguage = (): string => {
-    try { return JSON.parse(globalThis.localStorage?.getItem('ai_settings') || '{}').language || 'ru'; } catch { return 'ru'; }
+let serverLanguage = (): string => 'ru';
+
+/** The server has no Settings to look in: it says whose request it is serving. */
+export const languageOnServer = (read: () => string): void => { serverLanguage = read; };
+
+/** The language chosen in Settings; Russian before a choice. */
+export const uiLanguage = (): string => {
+    try { return JSON.parse(globalThis.localStorage?.getItem('ai_settings') || '{}').language || serverLanguage(); } catch { return serverLanguage(); }
 };
 
 /** Messages in the given language, or in the interface's when none is given. */

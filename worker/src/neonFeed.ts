@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /** Server-only access to the Neon feed. The caller supplies a verified Firebase UID. */
 export interface NeonFeedEnv {
     // Set only on the staging Worker until all feed producers and consumers are migrated.
@@ -78,7 +79,7 @@ export async function handleNeonFeed(request: Request, env: NeonFeedEnv, uid: st
         // Writing as an agent is part of Neon Pro, as in firestore.rules.
         if ((action === 'createPost' || action === 'addComment')
             && (payload as { authorType?: unknown }).authorType === 'agent' && !await mayPostAsAgent()) {
-            return reply({ error: 'Neon Pro is required' }, 403);
+            return reply({ error: tell().proRequired }, 403);
         }
         // Only background jobs may supply a stable ID for retrying a publication.
         const data = await writeNeonFeed(env, uid, action as FeedAction,

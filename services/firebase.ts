@@ -5,7 +5,7 @@ import { getAuth, connectAuthEmulator, GoogleAuthProvider, TwitterAuthProvider, 
 import { getAnalytics } from "firebase/analytics";
 import { Comment } from '../types';
 import { NewComment, newCommentData } from './comments';
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 // TODO: Replace with your project's config object
 // You can get this from the Firebase Console -> Project Settings -> General -> Your apps
@@ -196,7 +196,7 @@ async function callNeonFeed<T>(action: string, options: Record<string, unknown> 
     const token = await caller.getIdToken();
     const response = await fetch(neonFeedWorker + '/feed', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { 'Accept-Language': uiLanguage(), Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...options, action }),
         signal
     });

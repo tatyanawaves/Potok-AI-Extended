@@ -1,3 +1,4 @@
+import { inLanguage, languageNow, tell } from './messages';
 /**
  * Connecting MCP servers that sign in with OAuth — Higgsfield, and any other
  * server following the MCP authorization spec (protected-resource metadata,
@@ -60,7 +61,7 @@ const tokenKey = async (uid: string, server: string) => `tok:${uid}:${await hash
 
 export const checkServerUrl = (raw: unknown): string => {
     const url = new URL(String(raw || ''));
-    if (url.protocol !== 'https:') throw new Error('Only https MCP servers can be connected');
+    if (url.protocol !== 'https:') throw new Error(tell().onlyHttps);
     return url.toString();
 };
 
@@ -83,7 +84,7 @@ const discover = async (server: string): Promise<ServerAuth> => {
         if (r.ok) { meta = await r.json(); break; }
     }
     if (!meta?.authorization_endpoint || !meta?.token_endpoint) {
-        throw new Error('This server does not publish OAuth metadata MCP clients can use');
+        throw new Error(tell().noOauth);
     }
     return {
         authorizationEndpoint: meta.authorization_endpoint,
@@ -100,7 +101,7 @@ const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redire
     const cached = await kv.get(key);
     if (cached) return cached;
 
-    if (!auth.registrationEndpoint) throw new Error('The server does not allow client registration');
+    if (!auth.registrationEndpoint) throw new Error(tell().noRegistration);
     const r = await fetch(auth.registrationEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -113,7 +114,7 @@ const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redire
         })
     });
     const data: any = await r.json().catch(() => ({}));
-    if (!r.ok || !data.client_id) throw new Error(`Client registration failed: ${data.error_description || data.error || r.status}`);
+    if (!r.ok || !data.client_id) throw new Error(tell().registrationFailed(data.error_description || data.error || r.status));
     await kv.put(key, data.client_id);
     return data.client_id;
 };
@@ -121,7 +122,7 @@ const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redire
 export const handleOAuthStart = async (
     request: Request, env: OAuthEnv, uid: string, json: Json
 ): Promise<Response> => {
-    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: 'OAuth connectors are not enabled on this worker' }, 501);
+    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: tell().notEnabled }, 501);
     const body: any = await request.json().catch(() => ({}));
     const server = checkServerUrl(body.server);
 
@@ -135,7 +136,7 @@ export const handleOAuthStart = async (
 
     // Ten minutes to finish signing in; the state is what ties the callback to this user.
     await env.CONNECTOR_TOKENS.put(`state:${state}`, await seal({
-        uid, server, verifier, clientId, redirectUri, tokenEndpoint: auth.tokenEndpoint
+        uid, server, verifier, clientId, redirectUri, tokenEndpoint: auth.tokenEndpoint, language: languageNow()
     }, secretOf(env)), { expirationTtl: 600 });
 
     const url = new URL(auth.authorizationEndpoint);
@@ -150,10 +151,13 @@ export const handleOAuthStart = async (
     return json({ authorizeUrl: url.toString() }, 200);
 };
 
+/** Some of the text comes from the address or the provider, so it is escaped. */
+const plain = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 const page = (title: string, text: string, status = 200) => new Response(
-    `<!doctype html><meta charset="utf-8"><title>${title}</title>
+    `<!doctype html><html lang="${languageNow()}"><meta charset="utf-8"><title>${title}</title>
 <body style="font-family:system-ui;background:#020617;color:#e2e8f0;display:grid;place-items:center;height:100vh;margin:0">
-<div style="text-align:center;max-width:26rem"><h2>${title}</h2><p style="color:#94a3b8">${text}</p></div>
+<div style="text-align:center;max-width:26rem"><h2>${title}</h2><p style="color:#94a3b8">${plain(text)}</p></div>
 <script>setTimeout(() => window.close(), 2500)</script></body>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
 );
@@ -177,14 +181,19 @@ export const handleOAuthCallback = async (request: Request, env: OAuthEnv): Prom
     const url = new URL(request.url);
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code') || '';
-    if (!env.CONNECTOR_TOKENS) return page('Не настроено', 'OAuth-коннекторы не включены.', 501);
-    if (url.searchParams.get('error')) return page('Вход отменён', url.searchParams.get('error_description') || url.searchParams.get('error')!, 400);
+    if (!env.CONNECTOR_TOKENS) return page(tell().oauthOffTitle, tell().oauthOff, 501);
+    if (url.searchParams.get('error')) return page(tell().signInCancelled, url.searchParams.get('error_description') || url.searchParams.get('error')!, 400);
 
     const sealed = await env.CONNECTOR_TOKENS.get(`state:${state}`);
-    if (!sealed || !code) return page('Ссылка устарела', 'Начните подключение заново из Potok.', 400);
+    if (!sealed || !code) return page(tell().linkExpiredTitle, tell().linkExpired, 400);
     await env.CONNECTOR_TOKENS.delete(`state:${state}`);
 
     const pending = await open<any>(sealed, secretOf(env));
+    // The provider sends the browser back, whose own language may differ from the app's.
+    return inLanguage(pending.language, () => finishSignIn(env, pending, code));
+};
+
+const finishSignIn = async (env: OAuthEnv, pending: any, code: string): Promise<Response> => {
     try {
         const tokens = await exchange(pending.tokenEndpoint, {
             grant_type: 'authorization_code',
@@ -194,12 +203,12 @@ export const handleOAuthCallback = async (request: Request, env: OAuthEnv): Prom
             code_verifier: pending.verifier,
             resource: pending.server
         });
-        await env.CONNECTOR_TOKENS.put(await tokenKey(pending.uid, pending.server), await seal({
+        await env.CONNECTOR_TOKENS!.put(await tokenKey(pending.uid, pending.server), await seal({
             ...tokens, clientId: pending.clientId, tokenEndpoint: pending.tokenEndpoint
         }, secretOf(env)));
-        return page('Подключено', `${new URL(pending.server).host} подключён к Potok. Окно можно закрыть.`);
+        return page(tell().connectedTitle, tell().connected(new URL(pending.server).host));
     } catch (error) {
-        return page('Не удалось подключить', error instanceof Error ? error.message : String(error), 502);
+        return page(tell().connectFailed, error instanceof Error ? error.message : String(error), 502);
     }
 };
 
@@ -244,7 +253,7 @@ export const handleConnectedMcp = async (
     const server = checkServerUrl(new URL(request.url).searchParams.get('server'));
     const token = env.CONNECTOR_TOKENS ? await accessToken(env, uid, server) : null;
     if (!token) {
-        return new Response(JSON.stringify({ error: `${new URL(server).host} не подключён: подключите его в настройках Potok` }), {
+        return new Response(JSON.stringify({ error: tell().notConnected(new URL(server).host) }), {
             status: 401, headers: { ...cors, 'Content-Type': 'application/json' }
         });
     }

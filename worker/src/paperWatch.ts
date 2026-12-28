@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Looks for new papers in arXiv and Crossref (services/paperWatchCore):
  * for the board's watches, run by ./schedules, and
@@ -36,7 +37,7 @@ export const searchPapers = async (watch: WatchSpec, from: number, at: number): 
 export const handlePaperSearch = async (request: Request, env: TaskEnv, uid: string, idToken: string, json: Json): Promise<Response> => {
     const watch = cleanWatch(await request.json().catch(() => null));
     if (!watch) return json({ error: 'query and sources are required' }, 400);
-    if (!await hasPro(new FirestoreRest(firestoreConfig(env), fixedToken(idToken)), uid)) return json({ error: 'Neon Pro is required' }, 403);
+    if (!await hasPro(new FirestoreRest(firestoreConfig(env), fixedToken(idToken)), uid)) return json({ error: tell().proRequired }, 403);
     const at = Date.now();
     const { found, failed } = await searchPapers(watch, at - 30 * 86_400_000, at);
     const { fresh } = newPapers(found, []);

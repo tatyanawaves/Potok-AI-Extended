@@ -1,3 +1,4 @@
+import { inLanguage, tell } from './messages';
 /**
  * Scheduled bot requests: "every weekday at 9:00, @bot do this".
  *
@@ -59,7 +60,7 @@ const str = (value: unknown, max: number) => typeof value === 'string' ? value.s
 const enabled = (env: ScheduleEnv) => Boolean(env.CONNECTOR_TOKENS && env.BOT_REPLIES && sealingSecret(env));
 
 export const handleScheduleSave = async (request: Request, env: ScheduleEnv, uid: string, idToken: string, json: Json): Promise<Response> => {
-    if (!enabled(env)) return json({ error: 'Schedules are not enabled on this worker' }, 501);
+    if (!enabled(env)) return json({ error: tell().notEnabled }, 501);
     const body: any = await request.json().catch(() => ({}));
     const boardId = str(body.boardId, 128);
     const scheduleId = str(body.scheduleId, 128);
@@ -70,13 +71,13 @@ export const handleScheduleSave = async (request: Request, env: ScheduleEnv, uid
 
     // Only the schedule's creator can arm it, with their own sign-in.
     const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
-    if (!await hasPro(asCaller, uid)) return json({ error: 'Neon Pro is required' }, 403);
+    if (!await hasPro(asCaller, uid)) return json({ error: tell().proRequired }, 403);
     const doc = await asCaller.get(pathOf(boardId, scheduleId)).catch(() => null);
-    if (!doc || doc.data.createdBy !== uid) return json({ error: 'Schedule not found or not yours' }, 403);
+    if (!doc || doc.data.createdBy !== uid) return json({ error: tell().noSchedule }, 403);
     // Only a watch for papers without a bot asks no model.
-    if (!apiKey && !(doc.data.watch && !doc.data.bot)) return json({ error: 'apiKey is required' }, 400);
+    if (!apiKey && !(doc.data.watch && !doc.data.bot)) return json({ error: tell().needModelKey }, 400);
     const claims = decodePayload(await new TokenSource(firestoreConfig(env), refreshToken).get());
-    if (claims.user_id !== uid && claims.sub !== uid) return json({ error: 'The refresh token belongs to another account' }, 403);
+    if (claims.user_id !== uid && claims.sub !== uid) return json({ error: tell().otherAccount }, 403);
 
     const limit = Number(body.settings?.dailyRequestLimit);
     const record: ScheduleRecord = {
@@ -172,7 +173,7 @@ const dueRun = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number)
     const start = async () => {
         try {
             const watch = cleanWatch(schedule.watch);
-            if (schedule.watch && !watch) throw new Error('Bad query');
+            if (schedule.watch && !watch) throw new Error(tell().badQuery);
             const looked = watch ? await searchPapers(watch, since(schedule.checkedAt, at), at) : null;
             const news = looked ? newPapers(looked.found, schedule.seen || []) : null;
             /** Kept once the papers are posted: better twice than never. */
@@ -180,7 +181,7 @@ const dueRun = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number)
                 if (!news || !looked) return;
                 await rest.update(path, {
                     seen: news.seen,
-                    ...(looked.failed.length ? { lastError: `${looked.failed.join(', ')}: no answer` } : { checkedAt: at })
+                    ...(looked.failed.length ? { lastError: tell().noAnswer(looked.failed.join(', ')) } : { checkedAt: at })
                 });
             };
             if (news && !news.fresh.length) return await keepSeen();
@@ -229,5 +230,5 @@ const dueRun = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number)
             throw error;
         }
     };
-    return { isWatch: Boolean(schedule.watch), start };
+    return { isWatch: Boolean(schedule.watch), start: () => inLanguage(record.settings.language, start) };
 };

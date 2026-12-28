@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Posts published later: a person writes or generates a post now and picks
  * when it goes out.
@@ -35,7 +36,7 @@ const pathOf = (uid: string, postId: string) => `users/${uid}/scheduledPosts/${p
 interface QueuedPost { uid: string; postId: string; publishAt: number; sealed: string }
 
 export const handleSchedulePost = async (request: Request, env: ScheduleEnv, uid: string, idToken: string, json: Json): Promise<Response> => {
-    if (!env.CONNECTOR_TOKENS || !sealingSecret(env)) return json({ error: 'Scheduled posts are not enabled on this worker' }, 501);
+    if (!env.CONNECTOR_TOKENS || !sealingSecret(env)) return json({ error: tell().notEnabled }, 501);
     const body: any = await request.json().catch(() => ({}));
     const postId = typeof body.postId === 'string' ? body.postId : '';
     const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken.slice(0, 4000) : '';
@@ -43,9 +44,9 @@ export const handleSchedulePost = async (request: Request, env: ScheduleEnv, uid
 
     // Read as the caller: only the author can read their queue.
     const doc = await new FirestoreRest(firestoreConfig(env), fixedToken(idToken)).get(pathOf(uid, postId)).catch(() => null);
-    if (!doc) return json({ error: 'Scheduled post not found' }, 404);
+    if (!doc) return json({ error: tell().noScheduledPost }, 404);
     const claims = decodePayload(await new TokenSource(firestoreConfig(env), refreshToken).get());
-    if (claims.user_id !== uid && claims.sub !== uid) return json({ error: 'The refresh token belongs to another account' }, 403);
+    if (claims.user_id !== uid && claims.sub !== uid) return json({ error: tell().otherAccount }, 403);
 
     const queued: QueuedPost = {
         uid, postId,

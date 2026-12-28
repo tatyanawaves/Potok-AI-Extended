@@ -5,7 +5,7 @@ import { AISettings } from '../types';
 import { dailyLimitOf } from './spendLimit';
 import type { Schedule } from './schedule';
 import type { FoundPaper, WatchSource, WatchSpec } from './paperWatchCore';
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 /**
  * Scheduled bot requests on a board (services/schedule, worker/src/schedules).
@@ -22,7 +22,7 @@ export const callWorker = async (path: string, body: unknown) => {
     if (!user) throw new Error('Not signed in');
     const response = await fetch(`${WORKER}${path}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        headers: { 'Accept-Language': uiLanguage(), Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     if (!response.ok) {

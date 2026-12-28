@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Pieces shared by everything that runs bots on this worker — server tasks
  * (./agentTasks) and replies to mentions (./botReplies).
@@ -17,7 +18,7 @@ export const fileReaders = (
         const url = new URL('/files', selfOrigin);
         url.searchParams.set('key', key);
         const response = await selfFetch(new Request(url, { headers: { Authorization: `Bearer ${await token()}` } }));
-        if (!response.ok) throw new Error(`Download failed (${response.status})`);
+        if (!response.ok) throw new Error(tell().downloadFailed(response.status));
         return response;
     };
     return {

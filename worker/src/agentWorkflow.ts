@@ -18,6 +18,7 @@ import { runBotReply, type ReplyParams, type ReplySecrets } from './botReplies';
 import { TokenSource } from './firestoreRest';
 import { open } from './taskCrypto';
 import worker, { type Env } from './index';
+import { inLanguage } from './messages';
 
 /** Upper bound on waves, far above what MAX_ORCHESTRATED_STEPS allows. */
 const MAX_WAVES = 40;
@@ -27,8 +28,12 @@ const plain = <T>(value: T): any => JSON.parse(JSON.stringify(value));
 
 export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, TaskParams> {
     async run(event: Readonly<WorkflowEvent<TaskParams>>, step: WorkflowStep): Promise<unknown> {
-        const params = event.payload;
-        const rt = await openRuntime(this.env, params, request => worker.fetch(request, this.env));
+        return inLanguage(event.payload.settings.language, () => this.work(event.payload, step));
+    }
+
+    private async work(params: TaskParams, step: WorkflowStep): Promise<unknown> {
+        // Named again: a step may run outside the language of the run.
+        const rt = await openRuntime(this.env, params, request => inLanguage(params.settings.language, () => worker.fetch(request, this.env)));
 
         const bookkeeping = { retries: { limit: 1, delay: '15 seconds' as const }, timeout: '15 minutes' as const };
 

@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Erasing old messages of boards whose owner has set a term
  * (services/retentionCore).
@@ -46,7 +47,7 @@ const REQUESTS = 14;
 const enabled = (env: RetentionEnv) => Boolean(env.CONNECTOR_TOKENS && env.FILES && env.FIREBASE_WEB_API_KEY && sealingSecret(env));
 
 export const handleRetention = async (request: Request, env: RetentionEnv, uid: string, idToken: string, json: Json): Promise<Response> => {
-    if (!enabled(env)) return json({ error: 'Erasing by term is not enabled on this worker' }, 501);
+    if (!enabled(env)) return json({ error: tell().notEnabled }, 501);
     const body: any = await request.json().catch(() => ({}));
     const boardId = typeof body.boardId === 'string' ? body.boardId : '';
     if (!BOARD_ID.test(boardId)) return json({ error: 'boardId is required' }, 400);
@@ -63,9 +64,9 @@ export const handleRetention = async (request: Request, env: RetentionEnv, uid: 
 
     const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
     const board = await asCaller.get(`boards/${boardId}`).catch(() => null);
-    if (!board || board.data.ownerId !== uid) return json({ error: 'Only the board owner can set a term' }, 403);
+    if (!board || board.data.ownerId !== uid) return json({ error: tell().onlyOwnerTerm }, 403);
     const claims = decodePayload(await new TokenSource(firestoreConfig(env), refreshToken).get());
-    if (claims.user_id !== uid && claims.sub !== uid) return json({ error: 'The refresh token belongs to another account' }, 403);
+    if (claims.user_id !== uid && claims.sub !== uid) return json({ error: tell().otherAccount }, 403);
 
     const retention = { days: body.days, nextAt: Date.now() + RETENTION_PAUSE };
     // The sign-in first: a board never says it erases when nothing would.

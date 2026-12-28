@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Cloud browser for bots: Cloudflare Browser Rendering behind an MCP endpoint.
  *
@@ -19,7 +20,7 @@ const NAV_TIMEOUT_MS = 30_000;
 
 const checkUrl = (raw: unknown): string => {
     const url = new URL(String(raw || ''));
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http(s) pages can be opened');
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(tell().onlyWeb);
     return url.toString();
 };
 

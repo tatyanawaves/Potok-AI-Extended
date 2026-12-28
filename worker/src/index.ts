@@ -1,3 +1,4 @@
+import { inLanguage, tell } from './messages';
 /**
  * Potok ↔ Pipedream Connect bridge.
  *
@@ -310,7 +311,7 @@ const handleConnectToken = async (
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-        return json({ error: 'Pipedream rejected the token request', detail: data }, 502, cors);
+        return json({ error: tell().pipedreamRefused, detail: data }, 502, cors);
     }
 
     return json(data, 200, cors);
@@ -346,7 +347,7 @@ const handleApps = async (
     const data = (await response.json().catch(() => ({}))) as any;
 
     if (!response.ok) {
-        return json({ error: 'Pipedream rejected the app search', detail: data }, 502, cors);
+        return json({ error: tell().pipedreamRefused, detail: data }, 502, cors);
     }
 
     const apps = (data.data || [])
@@ -389,7 +390,7 @@ const handleAccounts = async (
     const data = (await response.json().catch(() => ({}))) as any;
 
     if (!response.ok) {
-        return json({ error: 'Pipedream rejected the account list', detail: data }, 502, cors);
+        return json({ error: tell().pipedreamRefused, detail: data }, 502, cors);
     }
 
     // Trimmed to what the UI needs; the raw payload carries credential metadata.
@@ -441,7 +442,7 @@ const handleDisconnect = async (
     const isOwn = (owned.data || []).some((account: any) => account.id === body.accountId);
 
     if (!isOwn) {
-        return json({ error: 'That account does not belong to you' }, 403, cors);
+        return json({ error: tell().foreignConnection }, 403, cors);
     }
 
     const response = await fetch(
@@ -457,7 +458,7 @@ const handleDisconnect = async (
 
     if (!response.ok && response.status !== 204) {
         const detail = await response.text().catch(() => '');
-        return json({ error: `Pipedream refused the disconnect (${response.status})`, detail }, 502, cors);
+        return json({ error: tell().pipedreamRefused, detail }, 502, cors);
     }
 
     return json({ ok: true }, 200, cors);
@@ -561,7 +562,7 @@ const handleFileUpload = async (
     request: Request, env: Env, uid: string, idToken: string, cors: Record<string, string>
 ): Promise<Response> => {
     if (!env.FILES) {
-        return json({ error: 'Attachment storage is not configured' }, 501, cors);
+        return json({ error: tell().notEnabled }, 501, cors);
     }
 
     const url = new URL(request.url);
@@ -569,17 +570,17 @@ const handleFileUpload = async (
 
     const key = await resolveUploadKey(env, uid, idToken, url, name);
     if (!key) {
-        return json({ error: 'That conversation or board is not yours' }, 403, cors);
+        return json({ error: tell().filesNotYours }, 403, cors);
     }
 
     const body = await request.arrayBuffer();
 
     if (body.byteLength === 0) {
-        return json({ error: 'Empty file' }, 400, cors);
+        return json({ error: tell().emptyFile }, 400, cors);
     }
     if (body.byteLength > MAX_FILE_BYTES) {
         return json(
-            { error: `File is larger than ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB` },
+            { error: tell().fileTooBig(Math.round(MAX_FILE_BYTES / 1024 / 1024)) },
             413, cors
         );
     }
@@ -592,7 +593,7 @@ const handleFileUpload = async (
     if (boardId) {
         try {
             if (!await acceptsUpload(env, idToken, boardId, url.searchParams.get('channelId'))) {
-                throw new Error('Board or channel is being removed');
+                throw new Error(tell().beingRemoved);
             }
         } catch (error) {
             await env.FILES.delete(key);
@@ -627,7 +628,7 @@ const mayAccessKey = async (
 
 // Remove one page per request. Retrying starts at the first remaining key.
 const purgeFilePage = async (request: Request, env: Env, uid: string, token: string, cors: Record<string, string>) => {
-    if (!env.FILES) return json({ error: 'Attachment storage is not configured' }, 501, cors);
+    if (!env.FILES) return json({ error: tell().notEnabled }, 501, cors);
     const { boardId, channelId = null } = await request.json() as { boardId: string; channelId?: string | null };
     if (typeof boardId !== 'string' || !validStorageId(boardId) ||
         (channelId !== null && (typeof channelId !== 'string' || !validStorageId(channelId)))) {
@@ -635,7 +636,7 @@ const purgeFilePage = async (request: Request, env: Env, uid: string, token: str
     }
     const { board, channel } = await readFileScope(env, token, boardId, channelId);
     if (board?.data.ownerId !== uid || !(channelId ? channel?.data.deleting : board?.data.deleting)) {
-        return json({ error: 'Only the owner can purge a scope marked for deletion' }, 403, cors);
+        return json({ error: tell().purgeOwner }, 403, cors);
     }
     const prefix = channelId ? `board/${boardId}/channels/${channelId}/` : `board/${boardId}/`;
     const page = await env.FILES.list({ prefix, limit: 100 });
@@ -648,7 +649,7 @@ const handleFileDelete = async (
     request: Request, env: Env, uid: string, idToken: string, cors: Record<string, string>
 ): Promise<Response> => {
     if (!env.FILES) {
-        return json({ error: 'Attachment storage is not configured' }, 501, cors);
+        return json({ error: tell().notEnabled }, 501, cors);
     }
 
     let body: { key?: string } = {};
@@ -663,7 +664,7 @@ const handleFileDelete = async (
     // Anyone may read a feed file, but only its author removes it.
     const feedOwner = feedOwnerOfKey(body.key);
     if (feedOwner ? feedOwner !== uid : !(await mayAccessKey(env, uid, idToken, body.key))) {
-        return json({ error: 'That file is not yours' }, 403, cors);
+        return json({ error: tell().fileNotYours }, 403, cors);
     }
 
     // R2 treats deleting a missing object as success, which is what we want:
@@ -678,17 +679,17 @@ const handleFileDownload = async (
     request: Request, env: Env, uid: string, idToken: string, cors: Record<string, string>
 ): Promise<Response> => {
     if (!env.FILES) {
-        return json({ error: 'Attachment storage is not configured' }, 501, cors);
+        return json({ error: tell().notEnabled }, 501, cors);
     }
 
     const key = new URL(request.url).searchParams.get('key') || '';
 
     if (!(await mayAccessKey(env, uid, idToken, key))) {
-        return json({ error: 'That file is not yours' }, 403, cors);
+        return json({ error: tell().fileNotYours }, 403, cors);
     }
 
     const object = await env.FILES.get(key);
-    if (!object) return json({ error: 'File not found' }, 404, cors);
+    if (!object) return json({ error: tell().noFile }, 404, cors);
 
     return new Response(object.body, {
         headers: {
@@ -710,6 +711,147 @@ const handleFileDownload = async (
     });
 };
 
+const handle = async (request: Request, env: Env): Promise<Response> => {
+    const origin = request.headers.get('Origin');
+    const cors = corsHeaders(env, origin);
+    const url = new URL(request.url);
+
+    if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: cors });
+    }
+
+    if (url.pathname === '/health') {
+        return json({
+            ok: true,
+            project: env.PIPEDREAM_PROJECT_ID,
+            environment: env.PIPEDREAM_ENVIRONMENT,
+            secretConfigured: Boolean(env.PIPEDREAM_CONNECT_CLIENT_SECRET || env.PIPEDREAM_CLIENT_SECRET),
+            attachments: Boolean(env.FILES),
+            cloudBrowser: Boolean(env.BROWSER),
+            oauthConnectors: Boolean(env.CONNECTOR_TOKENS),
+            serverTasks: Boolean(env.AGENT_TASKS && env.FIREBASE_WEB_API_KEY
+                && (env.TASK_SEALING_SECRET || env.PIPEDREAM_CLIENT_SECRET)),
+            durableReplies: Boolean(env.BOT_REPLIES),
+            schedules: Boolean(env.BOT_REPLIES && env.CONNECTOR_TOKENS)
+        }, 200, cors);
+    }
+
+    // The public half of the key bot replies are signed with; 404 when
+    // signing is off, which the app reads as "check nothing".
+    if (request.method === 'GET' && url.pathname === '/bots/key') {
+        const key = await botKey(env);
+        return key ? json({ publicKey: key.publicKey }, 200, cors) : json({ error: 'Signing is not configured' }, 404, cors);
+    }
+
+    // The provider redirects the user's browser here after sign-in; the
+    // one-time state, not a Firebase token, identifies them.
+    if (request.method === 'GET' && url.pathname === '/oauth/callback') {
+        return handleOAuthCallback(request, env);
+    }
+
+    // Downloads are GETs; everything else here is a POST.
+    if (request.method !== 'POST' && !(request.method === 'GET' && url.pathname === '/files')) {
+        return json({ error: 'Not found' }, 404, cors);
+    }
+
+    let uid: string;
+    let idToken: string;
+    try {
+        ({ uid, idToken } = await requireCaller(request, env));
+    } catch (error) {
+        return json(
+            { error: tell().signInExpired(error instanceof Error ? error.message : String(error)) },
+            401, cors
+        );
+    }
+
+    try {
+        if (url.pathname === '/review') {
+            return await handleIndependentReview(request, env, uid, idToken, cors);
+        }
+        if (url.pathname === '/feed') {
+            return await handleNeonFeed(request, env, uid, (body, status) => json(body, status, cors),
+                () => hasPro(new FirestoreRest({
+                    projectId: env.FIREBASE_PROJECT_ID, firestoreEmulatorHost: env.FIRESTORE_EMULATOR_HOST
+                }, { get: async () => idToken }), uid));
+        }
+        if (url.pathname === '/pd/connect-token') {
+            return await handleConnectToken(request, env, uid, cors);
+        }
+        if (url.pathname === '/files' && request.method === 'GET') {
+            return await handleFileDownload(request, env, uid, idToken, cors);
+        }
+        if (url.pathname === '/files/purge') return await purgeFilePage(request, env, uid, idToken, cors);
+        if (url.pathname === '/files/delete') {
+            return await handleFileDelete(request, env, uid, idToken, cors);
+        }
+        if (url.pathname === '/files/upload') {
+            return await handleFileUpload(request, env, uid, idToken, cors);
+        }
+        if (url.pathname === '/pd/apps') {
+            return await handleApps(request, env, cors);
+        }
+        if (url.pathname === '/pd/disconnect') {
+            return await handleDisconnect(request, env, uid, cors);
+        }
+        if (url.pathname === '/pd/accounts') {
+            return await handleAccounts(request, env, uid, cors);
+        }
+        if (url.pathname === '/pd/mcp') {
+            return await handleMcp(request, env, uid, cors);
+        }
+        if (url.pathname === '/tools/browser') {
+            if (!env.BROWSER) return json({ error: tell().notEnabled }, 501, cors);
+            return await handleMcpRequest(request, 'potok-cloud-browser', browserTools(env.BROWSER), cors);
+        }
+        const reply = (body: unknown, status: number) => json(body, status, cors);
+        if (url.pathname === '/oauth/start') return await handleOAuthStart(request, env, uid, reply);
+        if (url.pathname === '/oauth/status') return await handleOAuthStatus(request, env, uid, reply);
+        if (url.pathname === '/oauth/disconnect') return await handleOAuthDisconnect(request, env, uid, reply);
+        if (url.pathname === '/connect/mcp') return await handleConnectedMcp(request, env, uid, cors);
+        if (url.pathname === '/keys/set') return await handleKeySet(request, env, uid, reply);
+        if (url.pathname === '/keys/status') return await handleKeyStatus(request, env, uid, reply);
+        if (url.pathname === '/keys/delete') return await handleKeyDelete(request, env, uid, reply);
+        if (url.pathname === '/tools/cloudrun') {
+            return await handleMcpRequest(request, 'potok-cloud-run', cloudRunTools(() => userGcp(env, uid)), cors);
+        }
+        if (url.pathname === '/tools/sandbox') {
+            const provider = url.searchParams.get('provider');
+            if (!isProvider(provider)) return json({ error: 'provider must be e2b or daytona' }, 400, cors);
+            const board = url.searchParams.get('board') || undefined;
+            if (board !== undefined && !BOARD_ID.test(board)) return json({ error: 'bad board id' }, 400, cors);
+            const files: AttachmentSource | undefined = board && env.FILES ? {
+                get: key => env.FILES!.get(key),
+                mayRead: async b => validStorageId(b) && Boolean((await readFileScope(env, idToken, b, null)).board)
+            } : undefined;
+            return await handleMcpRequest(request, `potok-sandbox-${provider}`, sandboxTools(env, uid, provider, board, files), cors);
+        }
+        if (url.pathname === '/machine') return await handleMachine(request, env, uid, reply, cors);
+        if (url.pathname === '/schedules/save') return await handleScheduleSave(request, env, uid, idToken, reply);
+        if (url.pathname === '/schedules/delete') return await handleScheduleDelete(request, env, uid, reply);
+        if (url.pathname === '/retention') return await handleRetention(request, env, uid, idToken, reply);
+        if (url.pathname === '/papers/search') return await handlePaperSearch(request, env, uid, idToken, reply);
+        if (url.pathname === '/posts/schedule') return await handleSchedulePost(request, env, uid, idToken, reply);
+        if (url.pathname === '/posts/unschedule') return await handleUnschedulePost(request, env, uid, reply);
+        if (url.pathname === '/bots/reply/status') return await handleBotReplyStatus(request, env, uid, reply);
+        if (url.pathname === '/bots/reply') {
+            return await handleBotReply(request, env, uid, idToken, req => worker.fetch(req, env), (body, status) => json(body, status, cors));
+        }
+        if (url.pathname === '/tasks/start') {
+            return await handleTaskStart(request, env, uid, idToken, (body, status) => json(body, status, cors));
+        }
+        if (url.pathname === '/tasks/cancel') {
+            return await handleTaskCancel(request, env, uid, idToken, (body, status) => json(body, status, cors));
+        }
+        return json({ error: 'Not found' }, 404, cors);
+    } catch (error) {
+        return json(
+            { error: error instanceof Error ? error.message : String(error) },
+            502, cors
+        );
+    }
+};
+
 const worker = {
     /** The cron trigger (wrangler.toml): scheduled bot requests that are due. */
     async scheduled(controller: { scheduledTime: number }, env: Env): Promise<void> {
@@ -724,145 +866,8 @@ const worker = {
         }
     },
 
-    async fetch(request: Request, env: Env): Promise<Response> {
-        const origin = request.headers.get('Origin');
-        const cors = corsHeaders(env, origin);
-        const url = new URL(request.url);
-
-        if (request.method === 'OPTIONS') {
-            return new Response(null, { status: 204, headers: cors });
-        }
-
-        if (url.pathname === '/health') {
-            return json({
-                ok: true,
-                project: env.PIPEDREAM_PROJECT_ID,
-                environment: env.PIPEDREAM_ENVIRONMENT,
-                secretConfigured: Boolean(env.PIPEDREAM_CONNECT_CLIENT_SECRET || env.PIPEDREAM_CLIENT_SECRET),
-                attachments: Boolean(env.FILES),
-                cloudBrowser: Boolean(env.BROWSER),
-                oauthConnectors: Boolean(env.CONNECTOR_TOKENS),
-                serverTasks: Boolean(env.AGENT_TASKS && env.FIREBASE_WEB_API_KEY
-                    && (env.TASK_SEALING_SECRET || env.PIPEDREAM_CLIENT_SECRET)),
-                durableReplies: Boolean(env.BOT_REPLIES),
-                schedules: Boolean(env.BOT_REPLIES && env.CONNECTOR_TOKENS)
-            }, 200, cors);
-        }
-
-        // The public half of the key bot replies are signed with; 404 when
-        // signing is off, which the app reads as "check nothing".
-        if (request.method === 'GET' && url.pathname === '/bots/key') {
-            const key = await botKey(env);
-            return key ? json({ publicKey: key.publicKey }, 200, cors) : json({ error: 'Signing is not configured' }, 404, cors);
-        }
-
-        // The provider redirects the user's browser here after sign-in; the
-        // one-time state, not a Firebase token, identifies them.
-        if (request.method === 'GET' && url.pathname === '/oauth/callback') {
-            return handleOAuthCallback(request, env);
-        }
-
-        // Downloads are GETs; everything else here is a POST.
-        if (request.method !== 'POST' && !(request.method === 'GET' && url.pathname === '/files')) {
-            return json({ error: 'Not found' }, 404, cors);
-        }
-
-        let uid: string;
-        let idToken: string;
-        try {
-            ({ uid, idToken } = await requireCaller(request, env));
-        } catch (error) {
-            return json(
-                { error: `Unauthorized: ${error instanceof Error ? error.message : String(error)}` },
-                401, cors
-            );
-        }
-
-        try {
-            if (url.pathname === '/review') {
-                return await handleIndependentReview(request, env, uid, idToken, cors);
-            }
-            if (url.pathname === '/feed') {
-                return await handleNeonFeed(request, env, uid, (body, status) => json(body, status, cors),
-                    () => hasPro(new FirestoreRest({
-                        projectId: env.FIREBASE_PROJECT_ID, firestoreEmulatorHost: env.FIRESTORE_EMULATOR_HOST
-                    }, { get: async () => idToken }), uid));
-            }
-            if (url.pathname === '/pd/connect-token') {
-                return await handleConnectToken(request, env, uid, cors);
-            }
-            if (url.pathname === '/files' && request.method === 'GET') {
-                return await handleFileDownload(request, env, uid, idToken, cors);
-            }
-            if (url.pathname === '/files/purge') return await purgeFilePage(request, env, uid, idToken, cors);
-            if (url.pathname === '/files/delete') {
-                return await handleFileDelete(request, env, uid, idToken, cors);
-            }
-            if (url.pathname === '/files/upload') {
-                return await handleFileUpload(request, env, uid, idToken, cors);
-            }
-            if (url.pathname === '/pd/apps') {
-                return await handleApps(request, env, cors);
-            }
-            if (url.pathname === '/pd/disconnect') {
-                return await handleDisconnect(request, env, uid, cors);
-            }
-            if (url.pathname === '/pd/accounts') {
-                return await handleAccounts(request, env, uid, cors);
-            }
-            if (url.pathname === '/pd/mcp') {
-                return await handleMcp(request, env, uid, cors);
-            }
-            if (url.pathname === '/tools/browser') {
-                if (!env.BROWSER) return json({ error: 'Cloud browser is not enabled on this worker' }, 501, cors);
-                return await handleMcpRequest(request, 'potok-cloud-browser', browserTools(env.BROWSER), cors);
-            }
-            const reply = (body: unknown, status: number) => json(body, status, cors);
-            if (url.pathname === '/oauth/start') return await handleOAuthStart(request, env, uid, reply);
-            if (url.pathname === '/oauth/status') return await handleOAuthStatus(request, env, uid, reply);
-            if (url.pathname === '/oauth/disconnect') return await handleOAuthDisconnect(request, env, uid, reply);
-            if (url.pathname === '/connect/mcp') return await handleConnectedMcp(request, env, uid, cors);
-            if (url.pathname === '/keys/set') return await handleKeySet(request, env, uid, reply);
-            if (url.pathname === '/keys/status') return await handleKeyStatus(request, env, uid, reply);
-            if (url.pathname === '/keys/delete') return await handleKeyDelete(request, env, uid, reply);
-            if (url.pathname === '/tools/cloudrun') {
-                return await handleMcpRequest(request, 'potok-cloud-run', cloudRunTools(() => userGcp(env, uid)), cors);
-            }
-            if (url.pathname === '/tools/sandbox') {
-                const provider = url.searchParams.get('provider');
-                if (!isProvider(provider)) return json({ error: 'provider must be e2b or daytona' }, 400, cors);
-                const board = url.searchParams.get('board') || undefined;
-                if (board !== undefined && !BOARD_ID.test(board)) return json({ error: 'bad board id' }, 400, cors);
-                const files: AttachmentSource | undefined = board && env.FILES ? {
-                    get: key => env.FILES!.get(key),
-                    mayRead: async b => validStorageId(b) && Boolean((await readFileScope(env, idToken, b, null)).board)
-                } : undefined;
-                return await handleMcpRequest(request, `potok-sandbox-${provider}`, sandboxTools(env, uid, provider, board, files), cors);
-            }
-            if (url.pathname === '/machine') return await handleMachine(request, env, uid, reply, cors);
-            if (url.pathname === '/schedules/save') return await handleScheduleSave(request, env, uid, idToken, reply);
-            if (url.pathname === '/schedules/delete') return await handleScheduleDelete(request, env, uid, reply);
-            if (url.pathname === '/retention') return await handleRetention(request, env, uid, idToken, reply);
-            if (url.pathname === '/papers/search') return await handlePaperSearch(request, env, uid, idToken, reply);
-            if (url.pathname === '/posts/schedule') return await handleSchedulePost(request, env, uid, idToken, reply);
-            if (url.pathname === '/posts/unschedule') return await handleUnschedulePost(request, env, uid, reply);
-            if (url.pathname === '/bots/reply/status') return await handleBotReplyStatus(request, env, uid, reply);
-            if (url.pathname === '/bots/reply') {
-                return await handleBotReply(request, env, uid, idToken, req => worker.fetch(req, env), (body, status) => json(body, status, cors));
-            }
-            if (url.pathname === '/tasks/start') {
-                return await handleTaskStart(request, env, uid, idToken, (body, status) => json(body, status, cors));
-            }
-            if (url.pathname === '/tasks/cancel') {
-                return await handleTaskCancel(request, env, uid, idToken, (body, status) => json(body, status, cors));
-            }
-            return json({ error: 'Not found' }, 404, cors);
-        } catch (error) {
-            return json(
-                { error: error instanceof Error ? error.message : String(error) },
-                502, cors
-            );
-        }
+    fetch(request: Request, env: Env): Promise<Response> {
+        return inLanguage(request.headers.get('Accept-Language'), () => handle(request, env));
     }
 };
 

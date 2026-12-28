@@ -1,6 +1,6 @@
 import { auth } from './firebase';
 import { PIPEDREAM_WORKER_URL, isPipedreamConfigured, listConnectedAccounts, searchApps, toolServerUrlFor } from './pipedream';
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 /**
  * Tool servers the app knows how to offer, and connecting the ones that need
@@ -14,7 +14,7 @@ const post = async (path: string, body: unknown): Promise<any> => {
     if (!user || !workerUrl) throw new Error(say().server.noConnectors);
     const response = await fetch(`${workerUrl}${path}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        headers: { 'Accept-Language': uiLanguage(), Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => ({}));
@@ -89,7 +89,7 @@ export const downloadFromMachine = async (board: string, path: string): Promise<
     if (!user || !workerUrl) throw new Error(say().server.noConnectors);
     const response = await fetch(`${workerUrl}/machine`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        headers: { 'Accept-Language': uiLanguage(), Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ board, action: 'download', path })
     });
     if (!response.ok) {

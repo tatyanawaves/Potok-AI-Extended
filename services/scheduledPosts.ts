@@ -1,6 +1,6 @@
 import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 /**
  * Posts that go to the feed later (worker/src/scheduledPosts). The post is
@@ -29,7 +29,7 @@ const callWorker = async (path: string, body: unknown) => {
     if (!user) throw new Error('Not signed in');
     const response = await fetch(`${WORKER}${path}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        headers: { 'Accept-Language': uiLanguage(), Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     if (!response.ok) {

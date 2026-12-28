@@ -1,3 +1,4 @@
+import { tell } from './messages';
 /**
  * Google Cloud Run deployments for bots, on each user's own Google Cloud
  * project: the user saves a service-account key (JSON) once, the worker keeps
@@ -69,9 +70,9 @@ export const signAssertion = async (account: ServiceAccount, now = Math.floor(Da
 
 export const parseServiceAccount = (raw: string): ServiceAccount => {
     let data: any;
-    try { data = JSON.parse(raw); } catch { throw new Error('Это не JSON ключа сервисного аккаунта'); }
+    try { data = JSON.parse(raw); } catch { throw new Error(tell().notKeyJson); }
     if (data.type !== 'service_account' || !data.project_id || !data.client_email || !data.private_key) {
-        throw new Error('Нужен JSON-ключ сервисного аккаунта (type: service_account)');
+        throw new Error(tell().needServiceAccount);
     }
     return { project_id: data.project_id, client_email: data.client_email, private_key: data.private_key };
 };
@@ -91,7 +92,7 @@ export const accessToken = async (account: ServiceAccount): Promise<string> => {
         }).toString()
     });
     const data: any = await r.json().catch(() => ({}));
-    if (!r.ok || !data.access_token) throw new Error(`Google не выдал токен: ${data.error_description || data.error || r.status}`);
+    if (!r.ok || !data.access_token) throw new Error(tell().noGoogleToken(data.error_description || data.error || r.status));
     tokenCache.set(account.client_email, { token: data.access_token, expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000 });
     return data.access_token;
 };
@@ -155,7 +156,7 @@ const gzip = async (data: Uint8Array): Promise<Uint8Array> =>
 
 const serviceName = (raw: unknown): string => {
     const name = String(raw || '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 49);
-    if (!/^[a-z]/.test(name)) throw new Error('Имя сервиса: латиница, цифры и дефисы, начиная с буквы');
+    if (!/^[a-z]/.test(name)) throw new Error(tell().serviceName);
     return name;
 };
 
@@ -197,7 +198,7 @@ const deployImage = async (
             }
         }
     }
-    return `Развёртывание «${service}» запущено (${image}). Проверьте cloudrun_service_status через минуту — там будет адрес.`;
+    return tell().deployStarted(service, image);
 };
 
 const ensureRepository = async (config: GcpConfig) => {
@@ -231,7 +232,7 @@ const buildAndDeploy = async (
         body: JSON.stringify({ source, steps: [...build, deploy], timeout: '1500s', options: { logging: 'CLOUD_LOGGING_ONLY' } })
     });
     const id = op?.metadata?.build?.id;
-    return `Сборка запущена, build id: ${id}. Обычно 2–6 минут: поставьте паузу (wait_and_resume) и проверьте cloudrun_build_status.`;
+    return tell().buildStarted(id);
 };
 
 const envArg = (value: unknown): Record<string, string> =>
@@ -267,7 +268,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
             run: async a => {
                 const config = await load();
                 const files = (Array.isArray(a.files) ? a.files : []).slice(0, 200).map((f: any) => ({ path: String(f.path), content: String(f.content ?? '') }));
-                if (!files.length) throw new Error('Нет файлов');
+                if (!files.length) throw new Error(tell().noFiles);
                 const service = serviceName(a.service);
                 const bucket = `${config.account.project_id}_cloudbuild`;
                 await gfetch(config, `https://storage.googleapis.com/storage/v1/b?project=${config.account.project_id}`,
@@ -279,7 +280,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
                     headers: { Authorization: `Bearer ${await accessToken(config.account)}`, 'Content-Type': 'application/gzip' },
                     body: archive
                 });
-                if (!r.ok) throw new Error(`Не удалось загрузить исходники: ${r.status}`);
+                if (!r.ok) throw new Error(tell().sourcesNotUploaded(r.status));
                 const hasDockerfile = files.some((f: { path: string }) => /(^|\/)Dockerfile$/.test(f.path));
                 return buildAndDeploy(config, service, { storageSource: { bucket, object } }, hasDockerfile,
                     Number(a.port) || 8080, envArg(a.env), pub(a));
@@ -301,7 +302,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
             },
             run: async a => {
                 const url = String(a.repo).replace(/\/$/, '').replace(/(\.git)?$/, '.git');
-                if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(url)) throw new Error('Нужен адрес https://github.com/owner/name');
+                if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(url)) throw new Error(tell().needGithub);
                 return buildAndDeploy(await load(), serviceName(a.service),
                     { gitSource: { url, revision: String(a.branch || 'main'), dir: a.dir ? String(a.dir) : undefined } },
                     Boolean(a.dockerfile), Number(a.port) || 8080, envArg(a.env), pub(a));
@@ -315,7 +316,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
                 const config = await load();
                 const b = await gfetch(config, `https://cloudbuild.googleapis.com/v1/projects/${config.account.project_id}/builds/${encodeURIComponent(String(a.build_id))}`);
                 const lines = [`status: ${b.status}`, b.statusDetail ? `detail: ${b.statusDetail}` : '', b.logUrl ? `log: ${b.logUrl}` : ''];
-                if (b.status === 'WORKING' || b.status === 'QUEUED') lines.push('Ещё идёт — поставьте паузу и проверьте снова.');
+                if (b.status === 'WORKING' || b.status === 'QUEUED') lines.push(tell().stillBuilding);
                 return lines.filter(Boolean).join('\n');
             }
         },
@@ -326,7 +327,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
             run: async a => {
                 const config = await load();
                 const s = await gfetch(config, `${runBase(config)}/${serviceName(a.service)}`);
-                return [`url: ${s.uri || '(пока нет)'}`, `ready: ${s.terminalCondition?.state || s.conditions?.[0]?.state || '?'}`,
+                return [`url: ${s.uri || tell().noAddressYet}`, `ready: ${s.terminalCondition?.state || s.conditions?.[0]?.state || '?'}`,
                     s.terminalCondition?.message ? `message: ${s.terminalCondition.message}` : '',
                     `revision: ${s.latestReadyRevision || '-'}`].filter(Boolean).join('\n');
             }
@@ -341,7 +342,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
                 const services = data.services || [];
                 return services.length
                     ? services.map((s: any) => `- ${String(s.name).split('/').pop()}: ${s.uri}`).join('\n')
-                    : 'Сервисов нет.';
+                    : tell().noServices;
             }
         },
         {
@@ -351,7 +352,7 @@ export const cloudRunTools = (load: () => Promise<GcpConfig>): ServerTool[] => {
             run: async a => {
                 const config = await load();
                 await gfetch(config, `${runBase(config)}/${serviceName(a.service)}`, { method: 'DELETE' });
-                return `Сервис ${serviceName(a.service)} удаляется.`;
+                return tell().serviceDeleting(serviceName(a.service));
             }
         }
     ];

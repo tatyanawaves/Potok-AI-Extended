@@ -1,7 +1,7 @@
 import { auth } from './firebase';
 import { PIPEDREAM_WORKER_URL } from './pipedream';
 import { isReadableText, keptText } from './attachmentText';
-import { say } from './uiMessages';
+import { say, uiLanguage } from './uiMessages';
 
 /**
  * Attachments, stored in R2 behind the worker.
@@ -73,7 +73,7 @@ export const uploadAttachment = async (
     const response = await fetch(url.toString(), {
         method: 'POST',
         headers: {
-            'Authorization': await authHeader(),
+            'Accept-Language': uiLanguage(), 'Authorization': await authHeader(),
             'Content-Type': file.type || 'application/octet-stream'
         },
         body: file
@@ -95,7 +95,7 @@ export const fetchAttachmentDataUrl = async (key: string, contentType: string): 
     if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
     const url = new URL(`${PIPEDREAM_WORKER_URL}/files`);
     url.searchParams.set('key', key);
-    const response = await fetch(url.toString(), { headers: { 'Authorization': await authHeader() } });
+    const response = await fetch(url.toString(), { headers: { 'Accept-Language': uiLanguage(), 'Authorization': await authHeader() } });
     if (!response.ok) throw new Error(`Download failed (${response.status})`);
     const blob = new Blob([await response.arrayBuffer()], { type: contentType });
     return new Promise((resolve, reject) => {
@@ -111,7 +111,7 @@ export const fetchAttachmentText = async (key: string): Promise<string> => {
     if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
     const url = new URL(`${PIPEDREAM_WORKER_URL}/files`);
     url.searchParams.set('key', key);
-    const response = await fetch(url.toString(), { headers: { 'Authorization': await authHeader() } });
+    const response = await fetch(url.toString(), { headers: { 'Accept-Language': uiLanguage(), 'Authorization': await authHeader() } });
     if (!response.ok) throw new Error(`Download failed (${response.status})`);
     return response.text();
 };
@@ -129,7 +129,7 @@ export const fetchAttachmentUrl = async (attachment: Attachment): Promise<string
     url.searchParams.set('key', attachment.key);
 
     const response = await fetch(url.toString(), {
-        headers: { 'Authorization': await authHeader() }
+        headers: { 'Accept-Language': uiLanguage(), 'Authorization': await authHeader() }
     });
 
     if (!response.ok) {
@@ -147,7 +147,7 @@ export const removeAttachments = async (attachments: Attachment[]): Promise<void
     for (const { key } of attachments) {
         const response = await fetch(`${PIPEDREAM_WORKER_URL}/files/delete`, {
             method: 'POST',
-            headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+            headers: { 'Accept-Language': uiLanguage(), Authorization: authorization, 'Content-Type': 'application/json' },
             body: JSON.stringify({ key })
         });
         if (!response.ok) throw new Error(say().files.deleteFailed(response.status));
@@ -159,7 +159,7 @@ export const purgeStoredFiles = async (boardId: string, channelId?: string) => {
     for (;;) {
         const response = await fetch(`${PIPEDREAM_WORKER_URL}/files/purge`, {
             method: 'POST',
-            headers: { Authorization: await authHeader(), 'Content-Type': 'application/json' },
+            headers: { 'Accept-Language': uiLanguage(), Authorization: await authHeader(), 'Content-Type': 'application/json' },
             body: JSON.stringify({ boardId, channelId })
         });
         if (!response.ok) throw new Error(say().files.purgeFailed(response.status));

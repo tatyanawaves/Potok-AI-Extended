@@ -1,3 +1,4 @@
+import { inLanguage, tell } from './messages';
 /**
  * POST /bots/reply — answers a mention on the server, so the reply is written
  * and signed here (../../services/botSignature) rather than in the caller's
@@ -99,8 +100,6 @@ const paramsFrom = (body: any, uid: string, selfOrigin: string): Omit<ReplyParam
     };
 };
 
-export const PRO_REQUIRED = 'Neon Pro is required';
-
 /**
  * Writes the bots' replies to one mention. Shared by the inline path and the
  * Workflow step; `tokens` signs in as the caller.
@@ -111,7 +110,7 @@ export const runBotReply = (
     secrets: ReplySecrets,
     tokens: { get(): Promise<string> },
     selfFetch: (request: Request) => Promise<Response>
-): Promise<ReplyOutcome> => withBudget(limitOf(env), budget => replyWithin(env, params, secrets, tokens, selfFetch, budget));
+): Promise<ReplyOutcome> => inLanguage(params.settings.language, () => withBudget(limitOf(env), budget => replyWithin(env, params, secrets, tokens, selfFetch, budget)));
 
 const replyWithin = async (
     env: TaskEnv,
@@ -123,10 +122,10 @@ const replyWithin = async (
 ): Promise<ReplyOutcome> => {
     const { uid, boardId, channelId, selfOrigin } = params;
     const rest = new FirestoreRest(firestoreConfig(env), tokens as TokenSource);
-    if (!await hasPro(rest, uid)) return { ok: false, error: PRO_REQUIRED };
+    if (!await hasPro(rest, uid)) return { ok: false, error: tell().proRequired };
     // The board is read as the caller: a non-member gets nothing.
     const board = await rest.get(`boards/${boardId}`).catch(() => null);
-    if (!board) return { ok: false, error: 'Board not found or not a member' };
+    if (!board) return { ok: false, error: tell().noBoard };
     const members = (board.data.members || []) as BoardMember[];
 
     const mcpTokens = secrets.mcpTokens || {};
@@ -181,7 +180,7 @@ const replyWithin = async (
         await store.postMessage({
             boardId, channelId, authorId: uid, authorName: 'Potok', authorType: 'human',
             ...(params.threadId ? { threadId: params.threadId } : {}),
-            content: `⏱ Модель не успела ответить за ${Math.round(REPLY_DEADLINE_MS / 60000)} мин. Попробуйте ещё раз или выберите в Настройках другую (или запасную) модель.`
+            content: tell().replyTimeout(Math.round(REPLY_DEADLINE_MS / 60000))
         }).catch(() => { });
         return { ok: false, error: 'deadline' };
     } finally {
@@ -204,7 +203,7 @@ export const handleBotReply = async (
     const params = paramsFrom(body, uid, new URL(request.url).origin);
     if (!params) return json({ error: 'boardId and channelId are required' }, 400);
     const apiKey = str(body.apiKey, 500);
-    if (!apiKey) return json({ error: 'Model API key is required' }, 400);
+    if (!apiKey) return json({ error: tell().needModelKey }, 400);
     if (!params.mentions.length) return json({ ok: true, answered: 0 }, 200);
 
     const mcpTokens: Record<string, string> = body.mcpTokens && typeof body.mcpTokens === 'object' ? body.mcpTokens : {};
@@ -215,13 +214,13 @@ export const handleBotReply = async (
         const fresh = await new TokenSource(firestoreConfig(env), refreshToken).get();
         const claims = decodePayload(fresh);
         if (claims.user_id !== uid && claims.sub !== uid) {
-            return json({ error: 'The refresh token belongs to another account' }, 403);
+            return json({ error: tell().otherAccount }, 403);
         }
         // Fail now, not inside the run, without Pro or off the board.
         const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
-        if (!await hasPro(asCaller, uid)) return json({ error: PRO_REQUIRED }, 403);
+        if (!await hasPro(asCaller, uid)) return json({ error: tell().proRequired }, 403);
         const board = await asCaller.get(`boards/${params.boardId}`).catch(() => null);
-        if (!board) return json({ error: 'Board not found or not a member' }, 403);
+        if (!board) return json({ error: tell().noBoard }, 403);
 
         // Prefixed with the uid, so only its owner can ask how it went.
         const runId = `${uid}-${crypto.randomUUID()}`;
@@ -250,7 +249,7 @@ export const handleBotReplyStatus = async (request: Request, env: ReplyEnv, uid:
     if (!runId.startsWith(`${uid}-`)) return json({ error: 'Not your reply' }, 403);
 
     const instance = await env.BOT_REPLIES.get(runId).catch(() => null);
-    if (!instance) return json({ state: 'failed', error: 'Reply not found' }, 200);
+    if (!instance) return json({ state: 'failed', error: tell().replyLost }, 200);
     const { status, error, output } = await instance.status();
     if (status === 'complete') {
         const result = (output || {}) as ReplyOutcome;
