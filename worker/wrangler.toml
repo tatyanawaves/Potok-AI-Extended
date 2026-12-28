@@ -24,6 +24,11 @@ PIPEDREAM_ENVIRONMENT = "production"
 # Workers Free plan's cap; on Workers Paid raise it to 10000.
 SUBREQUEST_LIMIT = "50"
 
+# Independent review (src/independentReview.ts). Also needs two secrets:
+#   NEON_REVIEW_DATABASE_URL and REVIEW_ALLOWED_UIDS (uids by comma, "*" = all).
+# Without them the feature stays closed for everybody.
+INDEPENDENT_REVIEW_ENABLED = "false"
+
 ALLOWED_ORIGINS = "https://localhost:3000,http://localhost:3000,https://localhost:3001,http://localhost:3001,https://neon-extended.web.app,https://neon-extended.firebaseapp.com,https://neonsignal.vercel.app,https://potok-ai-extended.vercel.app"
 
 # Attachment storage. Firebase Storage needs the Blaze plan, which this project
@@ -60,3 +65,9 @@ binding = "BROWSER"
 [[kv_namespaces]]
 binding = "CONNECTOR_TOKENS"
 id = "a6df5e01811e4cc692847cdca785d594"
+
+# Requests one account may make to independent review, per minute.
+[[ratelimits]]
+name = "REVIEW_LIMITER"
+namespace_id = "2101"
+simple = { limit = 60, period = 60 }

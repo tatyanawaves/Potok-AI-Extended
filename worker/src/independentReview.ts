@@ -5,6 +5,10 @@ export interface ReviewEnv {
     FIRESTORE_EMULATOR_HOST?: string;
     NEON_REVIEW_DATABASE_URL?: string;
     INDEPENDENT_REVIEW_ENABLED?: string;
+    /** Firebase uids separated by commas; "*" lets everyone in. Unset lets nobody in. */
+    REVIEW_ALLOWED_UIDS?: string;
+    /** Cloudflare rate limiting binding. Without it the route stays closed. */
+    REVIEW_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 const operations = new Set(['list', 'get', 'export', 'create', 'accept', 'draft',
@@ -20,6 +24,12 @@ class ReviewError extends Error {
         super(code);
     }
 }
+
+/** Reviewers are checked as well: an invitation they could never open would block the review. */
+const isAllowed = (env: ReviewEnv, uid: string) => {
+    const allowed = (env.REVIEW_ALLOWED_UIDS ?? '').split(',').map(x => x.trim());
+    return allowed.includes('*') || allowed.includes(uid);
+};
 
 const isObject = (x: unknown): x is Record<string, unknown> =>
     x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -56,6 +66,7 @@ async function verifyContacts(env: ReviewEnv, uid: string, token: string, payloa
         reviewerA === reviewerB || reviewerA === uid || reviewerB === uid) {
         throw new ReviewError('invalid_contacts', 400);
     }
+    if (!isAllowed(env, reviewerA) || !isAllowed(env, reviewerB)) throw new ReviewError('reviewer_unavailable', 403);
     const base = env.AUTH_EMULATOR_HOST && env.FIRESTORE_EMULATOR_HOST
         ? 'http://' + env.FIRESTORE_EMULATOR_HOST
         : 'https://firestore.googleapis.com';
@@ -95,6 +106,7 @@ async function queryReview(connection: string, params: Array<string | null>): Pr
     const result = await response.json() as { rows?: Array<[string]>; code?: string };
     if (response.ok && typeof result.rows?.[0]?.[0] === 'string') return JSON.parse(result.rows[0][0]);
     if (result.code === '42501') throw new ReviewError('access_denied', 403);
+    if (result.code === '54000') throw new ReviewError('limit_reached', 429);
     if (result.code === '22023') throw new ReviewError('invalid_data', 400);
     if (result.code === '23505' || result.code === '55000') throw new ReviewError('invalid_stage', 409);
     throw new ReviewError('unavailable', 503);
@@ -112,12 +124,14 @@ export async function handleIndependentReview(
             throw new ReviewError('invalid_request', 400);
         }
         const { op, id, key, payload = {} } = body;
+        const allowed = isAllowed(env, uid);
         if (op === 'config') {
-            return reply({ data: {
-                createEnabled: env.INDEPENDENT_REVIEW_ENABLED === 'true' && Boolean(env.NEON_REVIEW_DATABASE_URL),
-                available: Boolean(env.NEON_REVIEW_DATABASE_URL)
-            } }, 200);
+            const available = allowed && Boolean(env.NEON_REVIEW_DATABASE_URL && env.REVIEW_LIMITER);
+            return reply({ data: { available, createEnabled: available && env.INDEPENDENT_REVIEW_ENABLED === 'true' } }, 200);
         }
+        if (!allowed) throw new ReviewError('access_denied', 403);
+        if (!env.REVIEW_LIMITER) throw new ReviewError('unavailable', 503);
+        if (!(await env.REVIEW_LIMITER.limit({ key: uid })).success) throw new ReviewError('rate_limited', 429);
         if (typeof op !== 'string' || !operations.has(op) || !isObject(payload) ||
             (op === 'create' || op === 'list' ? id != null : typeof id !== 'string' || !uuid.test(id)) ||
             (!readOperations.has(op) && (typeof key !== 'string' || !uuid.test(key)))) {

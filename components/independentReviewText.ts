@@ -72,6 +72,9 @@ export const reviewText = {
         loading: "Loading review…",
         failed: "The review could not be loaded or updated. Check your access and try again.",
         stageChanged: "The review has changed. Refresh it and check the current state.",
+        rateLimited: "Too many requests. Wait a minute and try again.",
+        limitReached: "The limit has been reached: 20 new reviews a day, 200 comments per review.",
+        reviewerUnavailable: "One of the reviewers does not have access to independent review yet.",
         invalid: "Check the required fields and remove links or unsupported content.",
         events: {
             created: "Created",
@@ -158,6 +161,9 @@ export const reviewText = {
         loading: "Загрузка проверки…",
         failed: "Не удалось открыть или обновить проверку. Проверьте доступ и повторите попытку.",
         stageChanged: "Состояние проверки изменилось. Обновите её и проверьте текущий этап.",
+        rateLimited: "Слишком много запросов. Подождите минуту и повторите.",
+        limitReached: "Достигнут лимит: 20 новых проверок в сутки, 200 комментариев в одной проверке.",
+        reviewerUnavailable: "У одного из рецензентов пока нет доступа к независимой проверке.",
         invalid: "Проверьте обязательные поля и уберите ссылки или неподдерживаемые данные.",
         events: {
             created: "Создание",
@@ -244,6 +250,9 @@ export const reviewText = {
         loading: "Тексеру жүктелуде…",
         failed: "Тексеруді ашу немесе жаңарту мүмкін болмады. Қолжетімділікті тексеріп, қайталап көріңіз.",
         stageChanged: "Тексеру күйі өзгерді. Жаңартып, ағымдағы кезеңді тексеріңіз.",
+        rateLimited: "Сұраулар тым көп. Бір минут күтіп, қайталаңыз.",
+        limitReached: "Шекке жетті: тәулігіне 20 жаңа тексеру, бір тексеруде 200 пікір.",
+        reviewerUnavailable: "Рецензенттердің бірінде тәуелсіз тексеруге әзірге рұқсат жоқ.",
         invalid: "Міндетті өрістерді тексеріп, сілтемелер мен қолдау көрсетілмейтін деректерді алып тастаңыз.",
         events: {
             created: "Құрылды",

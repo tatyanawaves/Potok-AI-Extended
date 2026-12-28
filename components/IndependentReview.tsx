@@ -169,7 +169,7 @@ function ReviewDialog({ uid, unsaved, t, contacts, snapshot, createEnabled, clos
             : getReview(id!, controller.signal).then(data => {
                 if (active()) showCard(data);
             });
-        promise.catch(() => { if (active()) { setCard(undefined); setPacket(undefined); setError(t.failed); } });
+        promise.catch(e => { if (active()) { setCard(undefined); setPacket(undefined); setError(safeError(e)); } });
         return () => controller.abort();
     }, [id, mode, renew, t.failed]);
     const contactsById = new Map(contacts.map(contact => [contact.uid, contact.name]));
@@ -183,7 +183,10 @@ function ReviewDialog({ uid, unsaved, t, contacts, snapshot, createEnabled, clos
         pack.categories.every(x => x.length <= 100) && pack.text.length <= 18000 &&
         Boolean(reviewers.reviewerA && reviewers.reviewerB && reviewers.reviewerA !== reviewers.reviewerB);
     const pendingRecipient = confirm?.startsWith('revoke:') ? confirm.slice(7) : undefined;
-    const safeError = (e: unknown) => e instanceof Error && e.message === 'invalid_stage' ? t.stageChanged :
+    const safeError = (e: unknown) => e instanceof Error && e.message === 'rate_limited' ? t.rateLimited :
+        e instanceof Error && e.message === 'limit_reached' ? t.limitReached :
+        e instanceof Error && e.message === 'reviewer_unavailable' ? t.reviewerUnavailable :
+        e instanceof Error && e.message === 'invalid_stage' ? t.stageChanged :
         e instanceof Error && e.message === 'invalid_data' ? t.invalid : t.failed;
 
     async function change(op: ReviewOperation, payload: object = {}) {

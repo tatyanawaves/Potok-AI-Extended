@@ -20,6 +20,10 @@ Only the organizer can reveal, archive, or revoke. Both active reviewers must ha
 
 The Worker verifies Firebase identity before dispatch, checks invitees against the caller's Firestore following list, and sends a parameterized query using a dedicated database login. The login gets execute on one SECURITY DEFINER function and no table grants. RLS is enabled on every table with no policies for the runtime role. The definer performs authorization and stage checks before projecting results. Worker responses are no-store. Browser-state clearing on tab hide or account switch is defense in depth; it cannot retract data already delivered.
 
+## Limits
+
+The route is closed unless `REVIEW_ALLOWED_UIDS` names the account (uids separated by commas, `*` for everyone). Set it as a Worker secret: the repository is public, and a deploy keeps secrets. Both reviewers must be listed too. Removing an account closes its existing reviews to it. `REVIEW_LIMITER` allows 60 requests a minute per account, counted per Cloudflare location, so it is approximate. `004_independent_review_limits.sql` caps an organizer at 20 new reviews in 24 hours and a review at 200 comments; run `db/tests/independent_review_limits.sql` after it.
+
 ## Staging migration and rollback
 
 1. Use a blank staging database and a separate Worker. Dry-run the migration in a transaction and roll it back, then apply it with the migration-owner credential.
