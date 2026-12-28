@@ -1,5 +1,5 @@
 import {
-    collection, doc, getCountFromServer, getDocs, onSnapshot, orderBy, query, where, writeBatch
+    collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, onSnapshot, orderBy, query, where, writeBatch
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { AISettings } from '../types';
@@ -101,6 +101,9 @@ export const addToKnowledge = async (
 };
 
 export const removeFromKnowledge = async (boardId: string, docId: string): Promise<void> => {
+    // First, while the document still says who may remove it.
+    const analysis = doc(db, 'boards', boardId, 'analyses', docId);
+    if ((await getDoc(analysis)).exists()) await deleteDoc(analysis);
     const chunks = await getDocs(query(collection(db, 'boards', boardId, 'kbChunks'), where('docId', '==', docId)));
     const refs = [...chunks.docs.map(d => d.ref), doc(db, 'boards', boardId, 'knowledge', docId)];
     for (let i = 0; i < refs.length; i += 450) {

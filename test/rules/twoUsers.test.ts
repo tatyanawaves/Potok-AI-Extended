@@ -285,6 +285,37 @@ describe('knowledge base', () => {
     });
 });
 
+describe('document analyses', () => {
+    const as = (uid: string) => env.authenticatedContext(uid).firestore();
+    const analysis = (createdBy: string, extra: Record<string, unknown> = {}) => ({
+        docId: 'd1', title: 'Статья', summary: 'О чём', findings: [], read: 1, total: 1, model: 'm',
+        createdBy, createdByName: 'X', createdAt: 1, ...extra
+    });
+    const at = 'boards/b1/analyses/d1';
+
+    it('are written by Pro members for a document that exists, and read by the board only', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { getDoc, deleteDoc } = await import('firebase/firestore');
+        await env.withSecurityRulesDisabled(async c => {
+            const pro = { proUntilMs: Date.now() + 3600_000 };
+            for (const uid of ['alice', 'stranger']) await setDoc(doc(c.firestore(), 'entitlements', uid), pro);
+            await deleteDoc(doc(c.firestore(), 'entitlements/bob'));
+            await setDoc(doc(c.firestore(), 'boards/b1/knowledge/d1'), { title: 'Статья', addedBy: 'bob' });
+        });
+        await assertFails(setDoc(doc(as('stranger'), at), analysis('stranger')));
+        await assertFails(setDoc(doc(as('bob'), at), analysis('bob')));
+        await assertFails(setDoc(doc(as('alice'), at), analysis('bob')));
+        await assertFails(setDoc(doc(as('alice'), at), analysis('alice', { summary: 'x'.repeat(4001) })));
+        await assertFails(setDoc(doc(as('alice'), 'boards/b1/analyses/none'), analysis('alice', { docId: 'none' })));
+        await assertSucceeds(setDoc(doc(as('alice'), at), analysis('alice')));
+        await assertSucceeds(getDoc(doc(as('bob'), at)));
+        await assertFails(getDoc(doc(as('stranger'), at)));
+        await assertFails(deleteDoc(doc(as('stranger'), at)));
+        // Bob uploaded the document, so its analysis goes when he removes it.
+        await assertSucceeds(deleteDoc(doc(as('bob'), at)));
+    });
+});
+
 describe('scheduled posts', () => {
     const as = (uid: string) => env.authenticatedContext(uid).firestore();
     const post = (authorId: string, extra: Record<string, unknown> = {}) => ({ content: 'Пост на завтра', authorId, authorName: 'Bob', publishAt: Date.now() + 3600_000, createdAt: 1, ...extra });

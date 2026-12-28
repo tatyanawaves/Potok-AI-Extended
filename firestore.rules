@@ -428,6 +428,27 @@ service cloud.firestore {
         allow delete: if isSignedIn()
                       && (resource.data.addedBy == request.auth.uid || isBoardOwner(boardId));
       }
+      // ANALYSES: an AI reading of one of those documents, for the board only.
+      // It goes with its document, so whoever may remove that may remove it.
+      match /analyses/{docId} {
+        function source() {
+          return /databases/$(database)/documents/boards/$(boardId)/knowledge/$(docId);
+        }
+        allow read: if isBoardMember(boardId);
+        allow create, update: if isBoardMember(boardId) && boardOpen(boardId) && hasPro()
+                      && exists(source())
+                      && request.resource.data.keys().hasOnly(['docId', 'title', 'summary', 'findings', 'read',
+                         'total', 'model', 'createdBy', 'createdByName', 'createdAt'])
+                      && request.resource.data.docId == docId
+                      && request.resource.data.createdBy == request.auth.uid
+                      && request.resource.data.summary is string
+                      && request.resource.data.summary.size() <= 4000
+                      && request.resource.data.findings is list
+                      && request.resource.data.findings.size() <= 80;
+        allow delete: if isSignedIn()
+                      && (resource.data.createdBy == request.auth.uid || isBoardOwner(boardId)
+                          || (isBoardMember(boardId) && get(source()).data.addedBy == request.auth.uid));
+      }
       match /kbChunks/{chunkId} {
         allow read: if isBoardMember(boardId);
         allow create: if isBoardMember(boardId) && boardOpen(boardId)

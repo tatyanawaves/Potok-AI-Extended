@@ -1378,6 +1378,8 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     isOwner={activeBoard.ownerId === currentUid}
                                     language={settings.language}
                                     settings={settings}
+                                    pro={pro}
+                                    onProRequired={onProRequired}
                                     onClose={() => setSidePanel(null)}
                                 />
                             )}

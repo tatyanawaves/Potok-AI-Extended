@@ -10,6 +10,7 @@ import { ChannelSummary, EMPTY_SUMMARY, MemoryNote, estimateTokens } from '../se
 import { KnowledgeDoc, MAX_BOARD_CHUNKS } from '../services/knowledgeCore';
 import { subscribeToKnowledge, addToKnowledge, removeFromKnowledge } from '../services/knowledge';
 import { auth } from '../services/firebase';
+import DocumentAnalysis from './boards/DocumentAnalysis';
 
 /**
  * What the bots remember, made visible: the running summary of this channel
@@ -23,10 +24,12 @@ interface MemoryPanelProps {
     isOwner: boolean;
     language: string;
     settings: AISettings;
+    pro: boolean;
+    onProRequired: () => void;
     onClose: () => void;
 }
 
-const MemoryPanel: React.FC<MemoryPanelProps> = ({ boardId, channelId, isOwner, language, settings, onClose }) => {
+const MemoryPanel: React.FC<MemoryPanelProps> = ({ boardId, channelId, isOwner, language, settings, pro, onProRequired, onClose }) => {
     const confirm = useConfirm();
     const t = translations[language as 'ru' | 'en' | 'kk'] as any;
     const [summary, setSummary] = useState<ChannelSummary>(EMPTY_SUMMARY);
@@ -38,6 +41,7 @@ const MemoryPanel: React.FC<MemoryPanelProps> = ({ boardId, channelId, isOwner, 
     useEffect(() => subscribeToNotes(boardId, setNotes), [boardId]);
 
     const [documents, setDocuments] = useState<KnowledgeDoc[]>([]);
+    const [analysing, setAnalysing] = useState<KnowledgeDoc | null>(null);
     const [uploading, setUploading] = useState<string | null>(null);
     const fileInput = useRef<HTMLInputElement>(null);
     useEffect(() => subscribeToKnowledge(boardId, setDocuments), [boardId]);
@@ -138,6 +142,9 @@ const MemoryPanel: React.FC<MemoryPanelProps> = ({ boardId, channelId, isOwner, 
                                         <span className="block text-[9px] font-mono text-slate-600">
                                             {d.chunks} {t.passagesShort || 'фрагм.'} · {(d.chars || 0) < 1000 ? d.chars || 0 : `${Math.round(d.chars / 1000)}K`} {t.charsShort || 'симв.'} · {d.addedByName}
                                         </span>
+                                        <button onClick={() => setAnalysing(d)} className="mt-1 text-[11px] text-indigo-300 hover:text-indigo-200 underline underline-offset-2">
+                                            🔒 {t.privateAnalysis || 'Закрытый разбор'}
+                                        </button>
                                     </span>
                                     {(isOwner || d.addedBy === auth.currentUser?.uid) && (
                                         <button
@@ -199,6 +206,18 @@ const MemoryPanel: React.FC<MemoryPanelProps> = ({ boardId, channelId, isOwner, 
                     )}
                 </section>
             </div>
+            {analysing && (
+                <DocumentAnalysis
+                    key={`${boardId}-${analysing.id}`}
+                    boardId={boardId}
+                    source={analysing}
+                    isOwner={isOwner}
+                    pro={pro}
+                    onProRequired={onProRequired}
+                    settings={settings}
+                    onClose={() => setAnalysing(null)}
+                />
+            )}
         </aside>
     );
 };

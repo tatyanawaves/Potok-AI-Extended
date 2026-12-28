@@ -114,6 +114,15 @@ const completion = (body) => {
         });
     }
 
+    if (prompt.startsWith('DOCUMENT_ANALYSIS')) {
+        const refs = [...prompt.matchAll(/source="passage (\d+)"/g)].map(m => Number(m[1]));
+        return json({ summary: `[mock] Прочитано фрагментов: ${refs.length}.`, findings: [
+            { kind: 'result', text: `[mock] Вывод по фрагменту ${refs[0]}`, refs: [refs[0]] },
+            { kind: 'claim', text: '[mock] Вывод без источника', refs: [99999] }
+        ] });
+    }
+    if (prompt.startsWith('DOCUMENT_SUMMARY')) return json({ summary: '[mock] Общая сводка документа.' });
+
     if (prompt.startsWith('BOT_DESIGN')) {
         return json({
             name: 'NewsDigest',
