@@ -414,6 +414,75 @@ describe('blind labelling', () => {
         await assertSucceeds(eraseLabeling(as('alice') as any, 'b1', 's1', ['alice', 'bob']));
     });
 
+    it('lets a third person settle a review stage, until the next one begins', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { writeBatch, serverTimestamp } = await import('firebase/firestore');
+        const all = [...members, { id: 'carol', name: 'Carol', type: 'human', role: 'member', addedAt: 4 }];
+        await env.withSecurityRulesDisabled(async c => {
+            await setDoc(doc(c.firestore(), 'boards/b1'), { name: 'Team', ownerId: 'alice', members: all, memberIds: all.map(m => m.id), botIds: [BOT], createdAt: 1 });
+        });
+        const screen = { stage: 1, judge: 'carol', judgeName: 'C', sources: [{ name: 'PubMed', count: 3 }], duplicates: 1, reasons: ['r'] };
+        const put = (batch: any, db: any, id: string, more: Record<string, unknown> = {}, count = 2) => {
+            batch.set(doc(db, `boards/b1/labelings/${id}`), {
+                title: 'T', instructions: '', categories: ['in', 'out'], count, raters: ['alice', 'bob'], raterNames: ['A', 'B'],
+                done: [], createdBy: 'bob', createdByName: 'X', createdAt: serverTimestamp(), screen, ...more
+            });
+            batch.set(doc(db, `boards/b1/labelings/${id}/content/items`), { items: [{ title: 'p' }] });
+            if (count > 1) batch.set(doc(db, `boards/b1/labelings/${id}/content/items1`), { items: [{ title: 'q' }] });
+        };
+        const create = (more: Record<string, unknown> = {}, count = 2) => {
+            const db = as('bob'), batch = writeBatch(db as any);
+            put(batch, db, 's1', more, count);
+            return batch.commit();
+        };
+        await assertFails(create({ screen: { ...screen, judge: 'alice' } }));
+        await assertFails(create({ screen: { ...screen, judge: 'stranger' } }));
+        await assertFails(create({ screen: { ...screen, extra: 1 } }));
+        await assertFails(create({}, 2001));
+        await assertSucceeds(create());
+
+        const final = (uid: string, c: number) => setDoc(doc(as(uid), `${at}/labels/final`), { labels: { 1: c } }, { merge: true });
+        const begin = (uid: string) => {
+            const db = as(uid), batch = writeBatch(db as any);
+            put(batch, db, 's2', { createdBy: uid, screen: { ...screen, stage: 2 } }, 1);
+            batch.update(doc(db, at), { next: 's2' });
+            return batch.commit();
+        };
+        await assertFails(final('carol', 0));
+        await assertFails(begin('bob'));
+        await env.withSecurityRulesDisabled(async c => {
+            await setDoc(doc(c.firestore(), at), { done: ['alice', 'bob'] }, { merge: true });
+            for (const uid of ['alice', 'bob']) await setDoc(doc(c.firestore(), `${at}/labels/${uid}`), { labels: [0, uid === 'bob' ? 1 : 0] });
+        });
+        for (const uid of ['alice', 'bob']) await assertFails(final(uid, 0));
+        await assertSucceeds(final('carol', 0));
+        await assertFails(begin('carol'));
+        await assertSucceeds(begin('bob'));
+        await assertFails(final('carol', 1));
+        await assertFails(begin('bob'));
+    });
+
+    it('holds a review of 2000 papers with abstracts', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { writeBatch, serverTimestamp, arrayUnion } = await import('firebase/firestore');
+        const { inParts, MAX_RECORDS_BYTES } = await import('../../services/screeningCore');
+        const papers = Array.from({ length: 2000 }, (_, i) => ({ title: `Paper ${i}`, authors: ['Smith, J'], abstract: 'a'.repeat(3900) }));
+        expect(JSON.stringify(papers).length).toBeGreaterThan(MAX_RECORDS_BYTES * 0.95);
+        const db = as('bob'), batch = writeBatch(db as any);
+        batch.set(doc(db, at), {
+            title: 'T', instructions: '', categories: ['in', 'out'], count: 2000, raters: ['alice', 'bob'], raterNames: ['A', 'B'], done: [], createdBy: 'bob', createdByName: 'X',
+            createdAt: serverTimestamp(), screen: { stage: 1, judge: '', judgeName: '', sources: [], duplicates: 0, reasons: ['r'] }
+        });
+        inParts(papers).forEach((items, i) => batch.set(doc(db, `${at}/content/items${i || ''}`), { items }));
+        await assertSucceeds(batch.commit());
+        const labels = Array(2000).fill(1);
+        await assertFails(setDoc(doc(db, `${at}/labels/bob`), { labels: [...labels.slice(1), 7] }));
+        const done = writeBatch(db as any);
+        done.set(doc(db, `${at}/labels/bob`), { labels });
+        done.update(doc(db, at), { done: arrayUnion('bob') });
+        await assertSucceeds(done.commit());
+    });
+
     it('can be erased by the board owner while still blind', async () => {
         const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
         const { eraseLabeling } = await import('../../services/boardCleanup');

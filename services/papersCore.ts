@@ -76,7 +76,7 @@ export const cleanPaper = (raw: { [K in keyof PaperData]?: unknown }): PaperData
 
 // --- Telling papers apart ---
 
-const titleKey = (title: string): string => title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+export const titleKey = (title: string): string => title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** The same DOI; or the same title, unless the year or the DOI says otherwise. */
 export const samePaper = (a: PaperData, b: PaperData): boolean => {
@@ -236,6 +236,23 @@ export const parseRis = (text: string): PaperData[] => {
     return papers;
 };
 
+/** PubMed's own format (.nbib): "TI  - ", continued on indented lines, records apart by a blank line. */
+export const parsePubmed = (text: string): PaperData[] => text.split(/\r?\n\s*\r?\n/).flatMap(record => {
+    const f: Record<string, string[]> = {};
+    let last = '';
+    for (const line of record.split(/\r?\n/)) {
+        const m = line.match(/^\uFEFF?([A-Z]{2,4}) *- (.*)$/);
+        if (m) { last = m[1]; (f[last] ??= []).push(m[2].trim()); }
+        else if (last && line.trim()) f[last][f[last].length - 1] += ` ${line.trim()}`;
+    }
+    const doi = [...(f.LID ?? []), ...(f.AID ?? [])].find(id => /\[doi\]/.test(id));
+    const paper = cleanPaper({
+        title: (f.TI ?? f.BTI)?.[0], authors: f.FAU ?? f.AU ?? f.CN ?? [], year: f.DP?.[0], venue: f.JT?.[0] ?? f.TA?.[0], doi,
+        url: f.PMID && `https://pubmed.ncbi.nlm.nih.gov/${f.PMID[0]}/`, abstract: f.AB?.[0]
+    });
+    return paper ? [paper] : [];
+});
+
 /** Reads an exported library, telling the format by what is inside. */
 export const parseLibrary = (text: string): PaperData[] => {
     const body = text.replace(/^\uFEFF/, '').trim();
@@ -245,6 +262,7 @@ export const parseLibrary = (text: string): PaperData[] => {
             return (Array.isArray(data) ? data : data.items ?? [data]).map(fromCsl).filter((p: PaperData | null): p is PaperData => p !== null);
         } catch { return []; }
     }
+    if (/^PMID *- /m.test(body)) return parsePubmed(body);
     return /^TY  ?-/m.test(body) ? parseRis(body) : parseBibtex(body);
 };
 

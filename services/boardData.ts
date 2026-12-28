@@ -7,6 +7,7 @@ import { auth, db } from './firebase';
 import { fetchAttachmentUrl, removeAttachments } from './attachments';
 import { clearMessages, drain } from './boardCleanup';
 import { labelingFrom } from './labeling';
+import { joinParts } from './screeningCore';
 import { isOpen } from './labelingCore';
 import { forgetKnowledge } from './firestoreStore';
 import { BoardArchive, archiveTexts, safeName, uniqueNames } from './boardExportCore';
@@ -43,10 +44,10 @@ export const exportBoard = async (
         decisions: decisions.map(d => ({ ...d, at: d.at.toMillis() })), labelings: [] };
     for (const row of labelings) {
         const set = labelingFrom(row.id, row);
-        const [content] = await readAll(of(boardId, 'labelings', set.id, 'content'), signal);
+        const content = await readAll(of(boardId, 'labelings', set.id, 'content'), signal);
         // Labels still being made are blind, for the archive too.
         const labels = isOpen(set) ? await readAll(of(boardId, 'labelings', set.id, 'labels'), signal) : [];
-        archive.labelings.push({ set, items: content?.items ?? [], labels: Object.fromEntries(labels.map(l => [l.id, l.labels])) });
+        archive.labelings.push({ set, items: joinParts(content), labels: Object.fromEntries(labels.map(l => [l.id, l.labels])) });
     }
     for (const channel of channels as BoardChannel[]) {
         onProgress(`#${channel.name}`);

@@ -62,6 +62,7 @@ const TEXT = {
     }
 };
 type Words = typeof TEXT.ru;
+export const labelingWords = (language: string | undefined): Words => TEXT[language as keyof typeof TEXT] ?? TEXT.ru;
 
 const plain = 'px-3 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-40';
 const main = 'px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-500 disabled:opacity-40';
@@ -151,7 +152,8 @@ const NewSet: React.FC<PartProps & { board: Board, name: string, onDirty: (dirty
     );
 };
 
-const Labels: React.FC<PartProps & { set: Labeling, uid: string }> = ({ boardId, set, uid, t, onError }) => {
+/** `show` draws an item that is not plain text. */
+export const Labels: React.FC<PartProps & { set: Labeling, uid: string, show?: (item: any) => React.ReactNode }> = ({ boardId, set, uid, show, t, onError }) => {
     const confirm = useConfirm();
     const [items, setItems] = useState<string[] | null>(null);
     const [labels, setLabels] = useState<number[] | null>(null);
@@ -236,7 +238,7 @@ const Labels: React.FC<PartProps & { set: Labeling, uid: string }> = ({ boardId,
             </div>
             <div ref={body} className="border border-slate-700 rounded-xl p-3 min-h-24 max-h-[40dvh] overflow-y-auto">
                 <p className="text-xs text-slate-500 mb-1">{at + 1} / {set.count}</p>
-                <p className="text-slate-100 whitespace-pre-wrap break-words">{items[at]}</p>
+                {show ? show(items[at]) : <p className="text-slate-100 whitespace-pre-wrap break-words">{items[at]}</p>}
             </div>
             <div className="flex flex-wrap gap-2" role="group" aria-label={t.label}>
                 {set.categories.map((name, c) => (
@@ -258,21 +260,30 @@ const Labels: React.FC<PartProps & { set: Labeling, uid: string }> = ({ boardId,
     );
 };
 
-const Results: React.FC<PartProps & { set: Labeling, uid: string }> = ({ boardId, set, uid, t, onError }) => {
-    const [items, setItems] = useState<string[] | null>(null);
+/** Both people's labels and what was settled, once the server lets them be read. */
+export const useLabels = (boardId: string, set: Labeling | undefined, onError: (error: unknown) => void) => {
     const [labels, setLabels] = useState<(number[] | null)[]>([null, null]);
-    const [settled, setSettled] = useState<Record<string, number>>({});
+    const [settled, setSettled] = useState<Record<string, number> | null>(null);
+    const open = set && isOpen(set) ? set.id : '';
     useEffect(() => {
-        loadItems(boardId, set.id).then(setItems, onError);
+        setLabels([null, null]); setSettled(null);
+        if (!open) return;
         const stops = [
-            ...set.raters.map((who, i) => subscribeToLabels(boardId, set.id, who, l => setLabels(now => now.map((x, j) => j === i ? l : x)), onError)),
-            subscribeToSettled(boardId, set.id, setSettled, onError)
+            ...set!.raters.map((who, i) => subscribeToLabels(boardId, open, who, l => setLabels(now => now.map((x, j) => j === i ? l : x)), onError)),
+            subscribeToSettled(boardId, open, setSettled, onError)
         ];
         return () => stops.forEach(stop => stop());
-    }, [boardId, set.id]);
+    }, [boardId, open]);
+    return labels[0] && labels[1] && settled ? { first: labels[0], second: labels[1], settled } : null;
+};
 
-    const [first, second] = labels;
-    if (!items || !first || !second) return null;
+const Results: React.FC<PartProps & { set: Labeling, uid: string }> = ({ boardId, set, uid, t, onError }) => {
+    const [items, setItems] = useState<string[] | null>(null);
+    const labels = useLabels(boardId, set, onError);
+    useEffect(() => { loadItems(boardId, set.id).then(setItems, onError); }, [boardId, set.id]);
+
+    if (!items || !labels) return null;
+    const { first, second, settled } = labels;
     const a = agreementOf(first, second, set.categories.length);
     const differ = items.map((_, i) => i).filter(i => first[i] !== second[i]);
     const percent = (x: number) => `${Math.round(x * 100)}%`;
@@ -345,7 +356,7 @@ const BlindLabeling: React.FC<{ board: Board, settings: AISettings, onClose: () 
     const [error, setError] = useState('');
     const say = useCallback((e: unknown) => setError(`${t.failed}: ${e instanceof Error ? e.message : e}`), [t]);
 
-    useEffect(() => subscribeToLabelings(boardId, setSets, say), [boardId]);
+    useEffect(() => subscribeToLabelings(boardId, all => setSets(all.filter(s => !s.screen)), say), [boardId]);
 
     const show = (next: typeof view) => { setError(''); setDirty(false); setView(next); };
     const opened = typeof view === 'object' ? sets?.find(s => s.id === view.id) : undefined;

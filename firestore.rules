@@ -477,17 +477,34 @@ service cloud.firestore {
         function allowed(from) {
           return [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9][from:labelSet().categories.size() + 1];
         }
+        /** A stage of screening papers; a judge is a third person, or ''. */
+        function screens(data) {
+          return data.screen is map
+            && data.screen.keys().hasOnly(['stage', 'judge', 'judgeName', 'sources', 'duplicates', 'reasons'])
+            && data.screen.stage in [1, 2]
+            && (data.screen.judge == '' || (data.screen.judge in boardData(boardId).memberIds && !(data.screen.judge in data.raters)))
+            && data.screen.judgeName is string && data.screen.judgeName.size() <= 60
+            && data.screen.sources is list && data.screen.sources.size() <= 20
+            && data.screen.duplicates is int && data.screen.duplicates >= 0
+            && data.screen.reasons is list && data.screen.reasons.size() <= 8;
+        }
+        /** Who decides where the two differ. */
+        function settles() {
+          return labelSet().get('screen', {'judge': ''}).judge == ''
+            ? request.auth.uid in labelSet().raters : request.auth.uid == labelSet().screen.judge;
+        }
         function mine() {
           return getAfter(/databases/$(database)/documents/boards/$(boardId)/labelings/$(setId)/labels/$(request.auth.uid)).data.labels;
         }
         allow read: if isBoardMember(boardId);
         allow create: if isBoardMember(boardId) && boardOpen(boardId)
                       && request.resource.data.keys().hasOnly(['title', 'instructions', 'categories', 'count', 'raters', 'raterNames',
-                         'done', 'createdBy', 'createdByName', 'createdAt'])
+                         'done', 'createdBy', 'createdByName', 'createdAt', 'screen'])
+                      && (!('screen' in request.resource.data) || screens(request.resource.data))
                       && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
                       && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 4000
                       && request.resource.data.categories is list && request.resource.data.categories.size() >= 2 && request.resource.data.categories.size() <= 10
-                      && request.resource.data.count is int && request.resource.data.count >= 1 && request.resource.data.count <= 500
+                      && request.resource.data.count is int && request.resource.data.count >= 1 && request.resource.data.count <= ('screen' in request.resource.data ? 2000 : 500)
                       && request.resource.data.raters is list && request.resource.data.raters.size() == 2
                       && request.resource.data.raters.toSet().size() == 2
                       && boardData(boardId).memberIds.hasAll(request.resource.data.raters)
@@ -502,27 +519,34 @@ service cloud.firestore {
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
                       && request.resource.data.done == resource.data.done.concat([request.auth.uid])
                       && mine().size() == resource.data.count && !(-1 in mine());
+        // The next stage begins from this one's outcome, which is final from then on.
+        allow update: if isBoardMember(boardId) && boardOpen(boardId) && 'screen' in resource.data && !('next' in resource.data)
+                      && (isBoardOwner(boardId) || resource.data.createdBy == request.auth.uid)
+                      && resource.data.done.hasAll(resource.data.raters)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['next'])
+                      && request.resource.data.next is string && request.resource.data.next.size() <= 40;
         allow delete: if isBoardMember(boardId) && (isBoardOwner(boardId) || resource.data.createdBy == request.auth.uid);
 
         match /content/{part} {
           allow read: if isBoardMember(boardId);
           // Written together with the set and never changed.
-          allow create: if isBoardMember(boardId) && part == 'items' && !exists(setPath())
+          allow create: if isBoardMember(boardId) && part.matches('^items[0-9]{0,2}$') && !exists(setPath())
                         && getAfter(setPath()).data.createdBy == request.auth.uid
                         && request.resource.data.keys().hasOnly(['items']) && request.resource.data.items is list
-                        && request.resource.data.items.size() == getAfter(setPath()).data.count;
+                        && (request.resource.data.items.size() == getAfter(setPath()).data.count
+                          // Papers with abstracts take several documents.
+                          || ('screen' in getAfter(setPath()).data && request.resource.data.items.size() <= getAfter(setPath()).data.count));
           allow delete: if erases();
         }
         match /labels/{who} {
           allow read: if isBoardMember(boardId) && (who == request.auth.uid || bothDone());
           allow create, update: if isBoardMember(boardId) && boardOpen(boardId)
-                        && request.auth.uid in labelSet().raters
                         && request.resource.data.keys().hasOnly(['labels'])
-                        && ((who == request.auth.uid && !(who in labelSet().done)
+                        && ((who == request.auth.uid && who in labelSet().raters && !(who in labelSet().done)
                              && request.resource.data.labels is list && request.resource.data.labels.size() == labelSet().count
                              && request.resource.data.labels.hasOnly(allowed(0)))
                           // What the two settle on where they differed.
-                          || (who == 'final' && bothDone()
+                          || (who == 'final' && bothDone() && settles() && !('next' in labelSet())
                              && request.resource.data.labels is map && request.resource.data.labels.size() <= labelSet().count
                              && request.resource.data.labels.values().hasOnly(allowed(1))));
           allow delete: if erases();

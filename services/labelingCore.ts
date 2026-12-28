@@ -1,3 +1,5 @@
+import type { Screen } from './screeningCore';
+
 /**
  * Blind labelling: two people put the same texts into the same categories
  * without seeing each other's choice, and Cohen's kappa says how far they
@@ -19,6 +21,10 @@ export interface Labeling {
     createdBy: string;
     createdByName: string;
     createdAt: number;
+    /** The labels are decisions on papers for a review (./screeningCore). */
+    screen?: Screen;
+    /** The stage begun from this one's outcome, which cannot change any more. */
+    next?: string;
 }
 
 export const MAX_ITEMS = 500;
@@ -118,8 +124,10 @@ export const finalOf = (i: number, first: number[], second: number[], settled: R
 
 const cell = (value: string | number): string => /[",;\t\r\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value);
 
+export const csvOf = (rows: (string | number)[][]): string => rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+
 /** One row per text: number, text, each person's label, the final one. */
 export const toCsv = (set: Labeling, items: string[], first: number[], second: number[], settled: Record<string, number>): string =>
-    [['n', 'text', ...set.raterNames, 'final'], ...items.map((text, i) => [
+    csvOf([['n', 'text', ...set.raterNames, 'final'], ...items.map((text, i) => [
         i + 1, text, ...[first[i], second[i], finalOf(i, first, second, settled)].map(c => set.categories[c] ?? '')
-    ])].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+    ])]);
