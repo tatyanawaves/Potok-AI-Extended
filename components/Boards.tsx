@@ -42,6 +42,8 @@ import MessageItem from './boards/MessageItem';
 import MembersPanel from './boards/MembersPanel';
 import { retentionNotice } from './boards/BoardData';
 import PaperLibrary from './boards/PaperLibrary';
+import { subscribeToKnowledge } from '../services/knowledge';
+import type { KnowledgeDoc } from '../services/knowledgeCore';
 import DecisionLog from './boards/DecisionLog';
 import BlindLabeling from './boards/BlindLabeling';
 import Calculations, { calculationsButton } from './boards/Calculations';
@@ -116,6 +118,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     // One side panel at a time: side by side they covered each other and the input.
     const [sidePanel, setSidePanel] = useState<'members' | 'memory' | 'computer' | 'thread' | 'schedules' | null>(null);
     // The thread open in the side panel (its root message's id), and its reply box.
+    const [documents, setDocuments] = useState<KnowledgeDoc[] | null>(null);
     const [showPapers, setShowPapers] = useState(false);
     /** The decision log, opened by its button or from a message. */
     const [showLabeling, setShowLabeling] = useState(false);
@@ -404,6 +407,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             canDelete={msg.authorId === currentUid}
             isRunning={isRunning}
             language={settings.language}
+            documents={documents}
             userName={settings.agentName}
             t={t}
             onViewProfile={onViewProfile}
@@ -416,6 +420,12 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             {below}
         </MessageItem>
     ) : null;
+
+    // Without a list nothing is marked: a failed read must not call good citations wrong.
+    useEffect(() => {
+        setDocuments(null);
+        if (activeBoardId) return subscribeToKnowledge(activeBoardId, setDocuments, () => setDocuments(null));
+    }, [activeBoardId]);
 
     // A link from a mention notice: /boards?board=…&channel=…&thread=…
     const location = useLocation();

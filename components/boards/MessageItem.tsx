@@ -3,6 +3,7 @@ import React from 'react';
 import { BoardMessage } from '../../types';
 import { RichText } from '../RichText';
 import CitedText from './CitedText';
+import type { KnowledgeDoc } from '../../services/knowledgeCore';
 import FoundPapers from './FoundPapers';
 import TerminalBlock from '../TerminalBlock';
 import { AttachmentView } from '../Attachments';
@@ -26,6 +27,8 @@ interface MessageItemProps {
     canDelete: boolean;
     isRunning: boolean;
     language: string;
+    /** The board's knowledge base, to check citations; null until it is read. */
+    documents: KnowledgeDoc[] | null;
     userName: string;
     t: any;
     onViewProfile: (name: string, id?: string) => void;
@@ -53,7 +56,7 @@ const tokenBreakdown = (msg: BoardMessage, language?: string): string | undefine
 };
 
 const MessageItem: React.FC<MessageItemProps> = ({
-    msg, author, signature, place, canDelete, isRunning, language, userName, t,
+    msg, author, signature, place, canDelete, isRunning, language, documents, userName, t,
     onViewProfile, onSaveCode, onRunCode, onDelete, onDecision, onOpenImage, children
 }) => (
             <div data-message className="group flex space-x-3">
@@ -160,7 +163,7 @@ const MessageItem: React.FC<MessageItemProps> = ({
                         {msg.terminal?.length && parseTerminalCommand(msg.content)
                             ? msg.content.trim().split(/\s/)[0]
                             : msg.authorType === 'agent'
-                                ? <CitedText boardId={msg.boardId} text={plainReply(msg.content)} language={language} />
+                                ? <CitedText boardId={msg.boardId} text={plainReply(msg.content)} language={language} documents={documents} />
                                 : <RichText text={msg.content} />}
                     </div>
 

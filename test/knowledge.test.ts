@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CITATION, chunkPages, chunkText, citationOf, isQuoteFrom, knowledgeBlock, titleOf, KnowledgeChunk } from '../services/knowledgeCore';
+import { CITATION, citationExists, chunkPages, chunkText, citationOf, isQuoteFrom, knowledgeBlock, titleOf, KnowledgeChunk } from '../services/knowledgeCore';
 import { findKnowledge } from '../services/runtime/memory';
 import type { AgentStore } from '../services/runtime/store';
 import type { AISettings } from '../types';
@@ -74,4 +74,11 @@ describe('knowledge base', () => {
     it('finds nothing on a board without a knowledge base', async () => {
         expect(await findKnowledge({} as AgentStore, {} as AISettings, 'b', 'что угодно')).toEqual([]);
     });
+});
+
+it('knows which citations lead to a passage of the board', () => {
+    const docs = [{ title: 'Регламент', chunks: 3 }, { title: 'Регламент', chunks: 5 }];
+    expect([1, 5].map(n => citationExists(docs, 'Регламент', n))).toEqual([true, true]);
+    expect([0, 6].map(n => citationExists(docs, 'Регламент', n))).toEqual([false, false]);
+    expect(citationExists(docs, 'Устав', 1)).toBe(false);
 });

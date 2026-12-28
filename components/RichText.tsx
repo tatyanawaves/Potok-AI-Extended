@@ -40,21 +40,27 @@ export const parseRichText = (text: string): Segment[] => {
 export const plainText = (text: string): string =>
     parseRichText(text).map(s => s.text).join(' ').replace(/\s+/g, ' ').trim();
 
+/** What a citation leads to; `missing` says why one leads nowhere, in words. */
+interface Citing { onCite?: (title: string, index: number) => void; missing?: (title: string, index: number) => string | null }
+
 /** Plain text in which "[Title §3, p. 12]" can be opened. */
-const withCitations = (text: string, onCite: (title: string, index: number) => void) => {
+const withCitations = (text: string, { onCite, missing }: Citing) => {
     const out: React.ReactNode[] = [];
     let last = 0;
     for (const m of text.matchAll(CITATION)) {
+        const gone = missing?.(m[1], Number(m[2]));
         out.push(text.slice(last, m.index), (
-            <button key={m.index} type="button" onClick={() => onCite(m[1], Number(m[2]))}
-                className="rounded bg-slate-800/80 px-1 text-indigo-300 hover:bg-slate-700 text-[0.9em] text-left">{m[0]}</button>
+            <button key={m.index} type="button" onClick={() => onCite!(m[1], Number(m[2]))}
+                className="rounded bg-slate-800/80 px-1 text-indigo-300 hover:bg-slate-700 text-[0.9em] text-left">
+                {gone ? <><s className="text-slate-400">{m[0]}</s> <span className="text-amber-300">{gone}</span></> : m[0]}
+            </button>
         ));
         last = m.index! + m[0].length;
     }
     return [...out, text.slice(last)];
 };
 
-export const RichText: React.FC<{ text: string, onCite?: (title: string, index: number) => void }> = ({ text, onCite }) => (
+export const RichText: React.FC<{ text: string } & Citing> = ({ text, onCite, missing }) => (
     <>
         {parseRichText(text).map((s, i) => {
             if (s.kind === 'block') return (
@@ -62,7 +68,7 @@ export const RichText: React.FC<{ text: string, onCite?: (title: string, index: 
             );
             if (s.kind === 'code') return <code key={i} className="rounded bg-slate-800/80 px-1 py-px text-[0.9em] font-mono text-cyan-200">{s.text}</code>;
             if (s.kind === 'bold') return <strong key={i} className="font-semibold text-slate-100">{s.text}</strong>;
-            return <React.Fragment key={i}>{onCite ? withCitations(s.text, onCite) : s.text}</React.Fragment>;
+            return <React.Fragment key={i}>{onCite ? withCitations(s.text, { onCite, missing }) : s.text}</React.Fragment>;
         })}
     </>
 );

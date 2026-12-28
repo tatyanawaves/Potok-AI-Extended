@@ -86,6 +86,10 @@ const plain = (text: string): string => text.normalize('NFKC').toLowerCase()
     .replace(/[«»“”„‟"'‘’`]/g, '').replace(/[‐‑‒–—−]/g, '-').replace(/\s+/g, ' ').trim();
 
 /** Whether the words are in the text as written; case, quote marks, dashes and line breaks aside. */
+/** Whether the board has the passage a citation names. Not whether it says what is claimed. */
+export const citationExists = (docs: Pick<KnowledgeDoc, 'title' | 'chunks'>[], title: string, index: number): boolean =>
+    docs.some(d => d.title === title && index >= 1 && index <= d.chunks);
+
 export const isQuoteFrom = (quote: string, text: string): boolean => {
     const wanted = plain(quote);
     return wanted.length >= 12 && plain(text).includes(wanted);

@@ -21,11 +21,11 @@ import { say } from './uiMessages';
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const EMBED_BATCH = 32;
 
-export const subscribeToKnowledge = (boardId: string, callback: (docs: KnowledgeDoc[]) => void) =>
+export const subscribeToKnowledge = (boardId: string, callback: (docs: KnowledgeDoc[]) => void, onError = () => callback([])) =>
     onSnapshot(
         query(collection(db, 'boards', boardId, 'knowledge'), orderBy('createdAt', 'desc')),
         snap => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }) as KnowledgeDoc)),
-        () => callback([])
+        onError
     );
 
 /** The document's passages, with pages where the format has them, and its length. */
