@@ -20,10 +20,18 @@ const labelsRef = (boardId: string, id: string, who: string) => doc(setsOf(board
 
 export const labelingFrom = (id: string, data: any): Labeling => ({ ...data, id, createdAt: data.createdAt?.toMillis?.() ?? Date.now() });
 
-export const subscribeToLabelings = (boardId: string, callback: (sets: Labeling[]) => void, onError: (error: Error) => void) =>
-    onSnapshot(setsOf(boardId), snap => callback(snap.docs
-        .map(d => labelingFrom(d.id, d.data({ serverTimestamps: 'estimate' })))
+export const subscribeToLabelings = (boardId: string, callback: (sets: Labeling[]) => void, onError: (error: Error) => void) => {
+    // Handing in shows here before the server has it, and until it does the
+    // rules refuse the other person's labels. So `done` is what is confirmed.
+    const confirmed = new Map<string, string[]>();
+    return onSnapshot(setsOf(boardId), { includeMetadataChanges: true }, snap => callback(snap.docs
+        .map(d => {
+            const set = labelingFrom(d.id, d.data({ serverTimestamps: 'estimate' }));
+            if (!d.metadata.hasPendingWrites) confirmed.set(d.id, set.done);
+            return { ...set, done: confirmed.get(d.id) ?? [] };
+        })
         .sort((a, b) => b.createdAt - a.createdAt)), onError);
+};
 
 type NewSet = Pick<Labeling, 'title' | 'instructions' | 'categories' | 'raters' | 'raterNames' | 'screen'>;
 
