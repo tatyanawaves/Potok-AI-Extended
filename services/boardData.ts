@@ -8,6 +8,7 @@ import { fetchAttachmentUrl, removeAttachments } from './attachments';
 import { clearMessages, drain } from './boardCleanup';
 import { calculationFrom } from './calculations';
 import { labelingFrom } from './labeling';
+import { extractionFrom } from './extraction';
 import { joinParts } from './screeningCore';
 import { isOpen } from './labelingCore';
 import { forgetKnowledge } from './firestoreStore';
@@ -50,7 +51,11 @@ export const exportBoard = async (
         const content = await readAll(of(boardId, 'labelings', set.id, 'content'), signal);
         // Labels still being made are blind, for the archive too.
         const labels = isOpen(set) ? await readAll(of(boardId, 'labelings', set.id, 'labels'), signal) : [];
-        archive.labelings.push({ set, items: joinParts(content), labels: Object.fromEntries(labels.map(l => [l.id, l.labels])) });
+        const written = set.screen?.stage === 2 ? await readAll(of(boardId, 'labelings', set.id, 'extraction'), signal) : [];
+        archive.labelings.push({
+            set, items: joinParts(content), labels: Object.fromEntries(labels.map(l => [l.id, l.labels])),
+            ...(written.length ? { extraction: extractionFrom(written.map(d => ({ id: d.id, data: d }))) } : {})
+        });
     }
     for (const channel of channels as BoardChannel[]) {
         onProgress(`#${channel.name}`);

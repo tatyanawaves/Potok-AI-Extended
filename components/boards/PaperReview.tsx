@@ -12,6 +12,7 @@ import {
 import { notifyAssigned } from '../../services/assigned';
 import type { NoticePlace } from '../../services/mentionNotifications';
 import { useConfirm } from '../Confirm';
+import ExtractionTable from './ExtractionTable';
 import { Labels, labelingWords, useLabels } from './BlindLabeling';
 
 /** Screening papers for a review: two people decide blind, a third settles, PRISMA counts. */
@@ -276,6 +277,12 @@ const Review: React.FC<Shared & { board: Board, settings: AISettings, channel: N
             {two && <Stage boardId={boardId} set={two} labels={labels2} papers={papers2} uid={uid} t={t} onError={onError} onScreen={() => setScreening(two.id)}>
                 {included && included.length > 0 && <button onClick={() => save(`${safeName(one.title)}.bib`, 'application/x-bibtex;charset=utf-8', toBibtex(included))} className={`${plain} text-xs ml-2`}>{t.bib}</button>}
             </Stage>}
+            {two && result2 && papers2 && included && included.length > 0 && <ExtractionTable
+                boardId={boardId} setId={two.id} title={safeName(one.title)} papers={papers2}
+                included={result2.finals.flatMap((c, i) => c === INCLUDE ? [i] : [])}
+                mayShape={board.ownerId === uid || two.createdBy === uid || two.raters.includes(uid)}
+                name={settings.agentName} language={settings.language} onError={onError} save={save}
+            />}
             <section className="space-y-2">
                 <h4 className="font-bold text-slate-100">{t.diagram}</h4>
                 <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} className="w-full rounded-lg"

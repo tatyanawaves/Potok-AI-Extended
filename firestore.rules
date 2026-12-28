@@ -589,6 +589,39 @@ service cloud.firestore {
                           || ('screen' in getAfter(setPath()).data && request.resource.data.items.size() <= getAfter(setPath()).data.count));
           allow delete: if erases();
         }
+        // What the team writes out of the included papers: `columns`, and r{n}
+        // for the paper in place n. Each write changes one cell, named by `last`.
+        match /extraction/{part} {
+          function ready() {
+            return isBoardMember(boardId) && boardOpen(boardId) && 'screen' in labelSet() && labelSet().screen.stage == 2 && bothDone();
+          }
+          function row() {
+            return request.resource.data;
+          }
+          function cell() {
+            return row().cells[row().last];
+          }
+          function cellFits() {
+            return row().keys().hasOnly(['cells', 'last', 'by', 'byName', 'at'])
+              && row().by == request.auth.uid && row().at == request.time
+              && row().byName is string && row().byName.size() <= 60
+              && row().last is string && row().last.matches('^[a-f0-9]{12}$')
+              && row().cells is map && row().cells.size() <= 100
+              && cell().keys().hasOnly(['text', 'where'])
+              && cell().text is string && cell().text.size() <= 2000
+              && cell().where is string && cell().where.size() <= 100;
+          }
+          allow read: if isBoardMember(boardId);
+          allow create, update: if part == 'columns' && ready()
+                        && (isBoardOwner(boardId) || labelSet().createdBy == request.auth.uid || request.auth.uid in labelSet().raters)
+                        && row().keys().hasOnly(['columns']) && row().columns is list
+                        && row().columns.size() >= 1 && row().columns.size() <= 20;
+          allow create: if part.matches('^r[0-9]{1,4}$') && ready() && int(part.split('r')[1]) < labelSet().count
+                        && cellFits() && row().cells.size() == 1;
+          allow update: if part.matches('^r[0-9]{1,4}$') && ready() && cellFits()
+                        && row().cells.diff(resource.data.cells).affectedKeys().hasOnly([row().last]);
+          allow delete: if erases();
+        }
         match /labels/{who} {
           allow read: if isBoardMember(boardId) && (who == request.auth.uid || bothDone());
           allow create, update: if isBoardMember(boardId) && boardOpen(boardId)

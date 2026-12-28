@@ -537,6 +537,52 @@ describe('blind labelling', () => {
         await assertSucceeds(say(deleteField()));
     });
 
+    it('lets the team write data out of a finished second stage only', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { getDoc, deleteDoc, serverTimestamp } = await import('firebase/firestore');
+        const { eraseLabeling } = await import('../../services/boardCleanup');
+        const all = [...members, { id: 'carol', name: 'Carol', type: 'human', role: 'member', addedAt: 4 }];
+        const put = (stage: number, done: string[]) => env.withSecurityRulesDisabled(async c => {
+            await setDoc(doc(c.firestore(), 'boards/b1'), { name: 'Team', ownerId: 'alice', members: all, memberIds: all.map(m => m.id), botIds: [BOT], createdAt: 1 });
+            await setDoc(doc(c.firestore(), at), {
+                title: 'T', categories: ['in', 'out'], count: 3, raters: ['alice', 'bob'], raterNames: ['A', 'B'], done, createdBy: 'bob', createdAt: 1, screen: { stage, judge: '' }
+            });
+        });
+        const c1 = 'aaaaaaaaaaaa', c2 = 'bbbbbbbbbbbb';
+        const columns = (uid: string, n = 2) => setDoc(doc(as(uid), `${at}/extraction/columns`), { columns: Array.from({ length: n }, () => ({ id: c1, name: 'N' })) });
+        const cell = (uid: string, more: Record<string, unknown> = {}, column = c1, row = 'r0', value: unknown = { text: '40', where: 'p. 2' }) =>
+            setDoc(doc(as(uid), `${at}/extraction/${row}`), { cells: { [column]: value }, last: column, by: uid, byName: 'X', at: serverTimestamp(), ...more }, { merge: true });
+
+        for (const [stage, done] of [[1, ['alice', 'bob']], [2, ['alice']]] as const) {
+            await put(stage, [...done]);
+            await assertFails(columns('bob'));
+            await assertFails(cell('bob'));
+        }
+        await put(2, ['alice', 'bob']);
+        for (const uid of ['carol', 'stranger']) await assertFails(columns(uid));
+        for (const n of [0, 21]) await assertFails(columns('bob', n));
+        await assertSucceeds(columns('bob'));
+
+        await assertFails(cell('stranger'));
+        await assertFails(cell('carol', { by: 'bob' }));
+        await assertFails(cell('carol', { at: 1 }));
+        await assertFails(cell('carol', { extra: 1 }));
+        await assertFails(cell('carol', {}, c1, 'r3'));
+        await assertFails(cell('carol', {}, c1, 'other'));
+        for (const bad of ['x', { text: 'x'.repeat(2001), where: '' }, { text: 1, where: '' }]) await assertFails(cell('carol', {}, c1, 'r0', bad));
+        await assertSucceeds(cell('carol'));
+        await assertSucceeds(cell('bob', {}, c2));
+        // A write under one name cannot carry a change to another cell.
+        await assertFails(cell('bob', { cells: { [c1]: { text: 'changed' }, [c2]: { text: '1', where: '' } } }, c2));
+        const row = await assertSucceeds(getDoc(doc(as('alice'), `${at}/extraction/r0`)));
+        expect(row.data()!.cells).toEqual({ [c1]: { text: '40', where: 'p. 2' }, [c2]: { text: '40', where: 'p. 2' } });
+        await assertFails(getDoc(doc(as('stranger'), `${at}/extraction/r0`)));
+
+        await assertFails(deleteDoc(doc(as('carol'), `${at}/extraction/r0`)));
+        await assertSucceeds(eraseLabeling(as('bob') as any, 'b1', 's1', ['alice', 'bob']));
+        await env.withSecurityRulesDisabled(async c => expect((await getDocs(collection(c.firestore(), `${at}/extraction`))).size).toBe(0));
+    });
+
     it('holds a review of 2000 papers with abstracts', async () => {
         const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
         const { writeBatch, serverTimestamp, arrayUnion } = await import('firebase/firestore');

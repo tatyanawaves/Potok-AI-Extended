@@ -5,7 +5,9 @@ import { toBibtex, type Paper } from './papersCore';
 import { FIELDS, byEntry, type DecisionVersion } from './decisionsCore';
 import { toCsv, type Labeling } from './labelingCore';
 import { byEntry as byCalculation, type CalcVersion } from './calcCore';
-import { isScreen, screenCsv } from './screeningCore';
+import { INCLUDE, isScreen, resultOf, screenCsv } from './screeningCore';
+import { extractionCsv } from './extractionCore';
+import type { Extraction } from './extraction';
 import type { MemoryNote } from './memoryCore';
 
 /** What a board's archive holds and how it reads. Pure; ./boardData collects and zips it. */
@@ -20,7 +22,7 @@ export interface BoardArchive {
     papers: Paper[];
     decisions: DecisionVersion[];
     /** `labels` by who made them, and `final`; empty while the labelling is blind. */
-    labelings: { set: Labeling, items: any[], labels: Record<string, any> }[];
+    labelings: { set: Labeling, items: any[], labels: Record<string, any>, extraction?: Extraction }[];
     calculations: CalcVersion[];
     /** Tables the calculations use; `id` is `{entry}_{dataId}`. */
     calcData: { id: string, text: string }[];
@@ -82,11 +84,13 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         ...FIELDS.filter(f => v[f]).map(f => `**${f}:** ${v[f]}`)
     ].join('\n\n')).join('\n\n'))].join('\n\n') + '\n';
     out['data/decisions.json'] = json(a.decisions);
-    for (const { set, items, labels } of a.labelings) {
+    for (const { set, items, labels, extraction } of a.labelings) {
         const [first, second] = set.raters.map(r => labels[r]);
         if (!first || !second) continue;
         if (isScreen(set)) out[unique('reviews/', `${safeName(set.title)} - ${set.screen.stage}.csv`)] = `\ufeff${screenCsv(set, items, first, second, labels.final ?? {})}`;
-        else out[unique('labelings/', `${safeName(set.title)}.csv`)] = `\ufeff${toCsv(set, items, first, second, labels.final ?? {})}`;
+        if (isScreen(set) && extraction?.columns) out[unique('reviews/', `${safeName(set.title)} - data.csv`)] = `\ufeff${extractionCsv(extraction.columns, items,
+            resultOf(first, second, labels.final ?? {}).finals.flatMap((c, i) => c === INCLUDE ? [i] : []), extraction.rows)}`;
+        if (!isScreen(set)) out[unique('labelings/', `${safeName(set.title)}.csv`)] = `\ufeff${toCsv(set, items, first, second, labels.final ?? {})}`;
     }
     out['data/labelings.json'] = json(a.labelings);
     const tables = new Map<string, string>();

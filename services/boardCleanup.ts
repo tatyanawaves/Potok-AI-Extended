@@ -66,6 +66,7 @@ async function stopTasks(tasks: Query) {
 export const eraseLabeling = async (store: Firestore, boardId: string, id: string, raters: string[]): Promise<void> => {
     const set = doc(store, 'boards', boardId, 'labelings', id);
     await Promise.all([...raters, 'final'].map(who => deleteDoc(doc(set, 'labels', who))));
+    await drain(collection(set, 'extraction'));
     await drain(collection(set, 'content'));
     await deleteDoc(set);
 };

@@ -124,7 +124,13 @@ export const agreementOf = (first: number[], second: number[], categories: numbe
 export const finalOf = (i: number, first: number[], second: number[], settled: Record<string, number>): number =>
     first[i] === second[i] ? first[i] : settled[i] ?? NONE;
 
-const cell = (value: string | number): string => /[",;\t\r\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value);
+/** Text a spreadsheet would run as a formula; a value such as "-0.3 (p < 0.05)" is not one. */
+const RUNS = /^(?:[=@]|[+-](?=.*(?:[|!]|[A-Za-z]\()))/s;
+
+const cell = (value: string | number): string => {
+    const text = typeof value === 'string' && RUNS.test(value) ? `'${value}` : String(value);
+    return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
 
 export const csvOf = (rows: (string | number)[][]): string => rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 

@@ -31,6 +31,13 @@ describe('board archive', () => {
         expect(JSON.parse(files['data/about.json'])).toMatchObject({ messages: 1, files: 1, filesNotIncluded: ['y.pdf'] });
         expect(files['decisions.md']).toMatch(/## v2 .* withdrawn\n\n\*\*decision:\*\* решение 2\n\n### v1 /);
         expect(files['labelings/Тон.csv']).toBe('\ufeffn,text,Аня,Боб,final\r\n1,"a, b",да,да,да\r\n2,c,нет,да,нет\r\n');
+        const review = archive();
+        review.labelings = [{
+            set: { id: 'r', title: 'Обзор', categories: ['да', 'нет текста', 'нет'], raters: ['u', 'v'], raterNames: ['Аня', 'Боб'], screen: { stage: 2 } } as any,
+            items: [{ title: 'P', authors: [] }, { title: 'Q', authors: [] }], labels: { u: [0, 0], v: [0, 2], final: { 1: 2 } },
+            extraction: { columns: [{ id: 'x', name: 'Выборка' }], rows: { r0: { cells: { x: { text: '40', where: 'с. 2' } }, by: 'u', byName: 'Аня', at: 1 } } }
+        }];
+        expect(archiveTexts(review, new Map(), [], 0)['reviews/Обзор - data.csv']).toBe('\ufeffn,title,authors,year,doi,Выборка,Выборка (where)\r\n1,P,,,,40,с. 2\r\n');
         // The same table in two versions is put in once.
         expect(files['calculations/Среднее - v1.csv']).toBe('\ufeffx\n1');
         expect(files['calculations/Среднее - v2.csv']).toBeUndefined();
