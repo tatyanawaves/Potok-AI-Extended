@@ -1,22 +1,30 @@
 import React from 'react';
 import { CITATION } from '../services/knowledgeCore';
+import { MathText } from './MathText';
+import { MATH, mathOf } from '../services/mathText';
 
 export type Segment =
     | { kind: 'text'; text: string }
     | { kind: 'code'; text: string }
     | { kind: 'bold'; text: string }
+    /** LaTeX; `display` stands on a line of its own, `source` is as it was typed. */
+    | { kind: 'math'; text: string; display: boolean; source: string }
     | { kind: 'block'; text: string; lang: string };
 
 const FENCE = /```([\w+-]*)[^\S\n]*\n?([\s\S]*?)(?:\n?```|$)/g;
-const INLINE = /`([^`\n]+)`|\*\*([^*\n]+?)\*\*/g;
+const INLINE = new RegExp(`\`([^\`\\n]+)\`|\\*\\*([^*\\n]+?)\\*\\*|${MATH}`, 'gu');
 
 const inline = (text: string): Segment[] => {
     const out: Segment[] = [];
     let last = 0;
-    for (const m of text.matchAll(INLINE)) {
-        if (m.index! > last) out.push({ kind: 'text', text: text.slice(last, m.index) });
-        out.push(m[1] !== undefined ? { kind: 'code', text: m[1] } : { kind: 'bold', text: m[2] });
-        last = m.index! + m[0].length;
+    INLINE.lastIndex = 0;
+    for (let m = INLINE.exec(text); m; m = INLINE.exec(text)) {
+        const math = m[1] === undefined && m[2] === undefined ? mathOf(m[0]) : null;
+        // A price or a shell variable: only its first sign is passed over, for what may follow it.
+        if (m[1] === undefined && m[2] === undefined && !math) { INLINE.lastIndex = m.index + 1; continue; }
+        if (m.index > last) out.push({ kind: 'text', text: text.slice(last, m.index) });
+        out.push(math ? { kind: 'math', ...math, source: m[0] } : m[1] !== undefined ? { kind: 'code', text: m[1] } : { kind: 'bold', text: m[2] });
+        last = m.index + m[0].length;
     }
     if (last < text.length) out.push({ kind: 'text', text: text.slice(last) });
     return out;
@@ -28,17 +36,22 @@ export const parseRichText = (text: string): Segment[] => {
     let last = 0;
     for (const m of text.matchAll(FENCE)) {
         if (m.index! > last) out.push(...inline(text.slice(last, m.index).replace(/\n$/, '')));
-        out.push({ kind: 'block', lang: m[1], text: m[2].replace(/\n$/, '') });
+        const body = m[2].replace(/\n$/, '');
+        out.push(m[1] === 'math' ? { kind: 'math', text: body, display: true, source: body } : { kind: 'block', lang: m[1], text: body });
         last = m.index! + m[0].length;
         if (text[last] === '\n') last++;
     }
     if (last < text.length) out.push(...inline(text.slice(last)));
-    return out;
+    // A formula on its own line is a block: the line breaks around it would show as empty lines.
+    const block = (s?: Segment) => s?.kind === 'math' && s.display;
+    return out.map((s, i) => s.kind !== 'text' ? s : {
+        ...s, text: s.text.replace(block(out[i - 1]) ? /^[^\S\n]*\n/ : /^(?!)/, '').replace(block(out[i + 1]) ? /\n[^\S\n]*$/ : /(?!)$/, '')
+    }).filter(s => s.text);
 };
 
 /** The same text with its markup taken out, on one line: for previews such as a conversation list. */
 export const plainText = (text: string): string =>
-    parseRichText(text).map(s => s.text).join(' ').replace(/\s+/g, ' ').trim();
+    parseRichText(text).map(s => s.kind === 'math' ? s.source : s.text).join(' ').replace(/\s+/g, ' ').trim();
 
 /** What a citation leads to; `missing` says why one leads nowhere, in words. */
 interface Citing { onCite?: (title: string, index: number) => void; missing?: (title: string, index: number) => string | null }
@@ -66,6 +79,7 @@ export const RichText: React.FC<{ text: string } & Citing> = ({ text, onCite, mi
             if (s.kind === 'block') return (
                 <pre key={i} className="my-1.5 rounded-md bg-black/60 border border-slate-800 px-3 py-2 text-xs font-mono text-slate-200 whitespace-pre-wrap break-words overflow-x-auto">{s.text}</pre>
             );
+            if (s.kind === 'math') return <MathText key={i} tex={s.text} display={s.display} source={s.source} />;
             if (s.kind === 'code') return <code key={i} className="rounded bg-slate-800/80 px-1 py-px text-[0.9em] font-mono text-cyan-200">{s.text}</code>;
             if (s.kind === 'bold') return <strong key={i} className="font-semibold text-slate-100">{s.text}</strong>;
             return <React.Fragment key={i}>{onCite ? withCitations(s.text, { onCite, missing }) : s.text}</React.Fragment>;

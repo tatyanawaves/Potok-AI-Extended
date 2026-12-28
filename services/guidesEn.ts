@@ -222,6 +222,20 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
             'The server dates each version. Only the board owner can delete a decision completely.'
         ]
     },
+    'formulas': {
+        title: 'Formulas in text',
+        summary: 'Formulas in messages, decisions and notes look as they do in a paper.',
+        steps: [
+            'Press ƒx beside a field: choose a sign or a ready-made formula and watch how it looks. “Insert” puts it where the cursor was.',
+            'You can also type LaTeX: $x^2$ within a line, $$…$$ on a line of its own. \\(…\\) and \\[…\\] work too.',
+            'To correct a formula before sending, select it with its $ signs and press ƒx again.'
+        ],
+        notes: [
+            'Prices such as “from $5 to $10” stay text. To show the notation itself, put it in backticks: `$x^2$`.',
+            'A formula with a mistake stays as typed, in yellow.',
+            'A formula in text calculates nothing. “Calculations” is for that.'
+        ]
+    },
     'calculations': {
         title: 'Repeatable calculations',
         summary: 'A number from the paper is kept with its data and formula, and another person can calculate it again.',
@@ -229,12 +243,15 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
             '“Calculations” → “New calculation”: name it, enter the number from the text, and upload a table (.xlsx or CSV) or paste it.',
             'Write a formula, for example mean([mass], group = "A"). Functions and tests are listed under “How to write a formula”.',
             'The service shows at once whether the result matches the number in the text. Save the calculation.',
-            'Another member opens it and presses “Repeat the calculation”. Their result stays next to yours.'
+            'To see the data, choose points, a line, bars, a histogram or a box plot under “Chart”, and the columns of the table. The chart downloads as SVG and PNG.',
+            'Another member opens the calculation and presses “Repeat the calculation”. Their result stays next to yours.'
         ],
         notes: [
             'AI takes no part in calculations. A match does not prove that the data and method are the right ones: people judge that.',
             'The first sheet of an Excel file is read. A table can be up to 900 KB; the old .xls format is not read.',
-            'A value such as “1,234” is read as a decimal, with a warning.'
+            'A value such as “1,234” is read as a decimal, with a warning.',
+            'A chart is kept as a choice of columns and drawn from the table each time. The line under it says what is shown and how many rows were left out.',
+            'Limits of a chart: 3 groups, 20 categories, 5000 points.'
         ]
     },
     'cloud-browser': {

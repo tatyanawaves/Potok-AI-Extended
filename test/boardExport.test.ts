@@ -15,7 +15,7 @@ const archive = (): BoardArchive => ({
     analyses: [{ title: 'Статья', summary: 'о чём', model: 'm', createdAt: 1, findings: [{ kind: 'result', text: 'вывод', refs: [2], quote: 'второй', page: 5 }] } as any],
     papers: [{ title: 'Deep learning', authors: ['LeCun, Yann'], year: 2015 } as any], tasks: [], schedules: [],
     calcData: [{ id: 'e_h', text: 'x\n1' }],
-    calculations: [1, 2].map(version => ({ entry: 'e', version, title: 'Среднее', stated: '1', formula: 'mean(x)', note: '', dataId: 'h', dataName: '', result: 1, engine: 1, by: 'u', byName: 'Аня', at: version, checks: version === 2 ? { v: { name: 'Боб', at: 1, result: 1 } } : {} })),
+    calculations: [1, 2].map(version => ({ entry: 'e', version, title: 'Среднее', stated: '1', formula: 'mean(x)', note: '', dataId: 'h', dataName: '', chart: version === 2 ? '{"kind":"histogram","x":"x"}' : undefined, result: 1, engine: 1, by: 'u', byName: 'Аня', at: version, checks: version === 2 ? { v: { name: 'Боб', at: 1, result: 1 } } : {} })),
     labelings: [{ set: { id: 's', title: 'Тон', categories: ['да', 'нет'], raters: ['u', 'v'], raterNames: ['Аня', 'Боб'] } as any, items: ['a, b', 'c'], labels: { u: [0, 1], v: [0, 0], final: { 1: 1 } } }],
     decisions: [1, 2].map(version => ({ entry: 'e', version, decision: `решение ${version}`, reason: '', hypothesis: '', method: '', withdrawn: version === 2, source: null, by: 'u', byName: 'Аня', at: version }))
 });
@@ -41,6 +41,9 @@ describe('board archive', () => {
         // The same table in two versions is put in once.
         expect(files['calculations/Среднее - v1.csv']).toBe('\ufeffx\n1');
         expect(files['calculations/Среднее - v2.csv']).toBeUndefined();
+        expect(files['calculations/Среднее - v2.svg']).toMatch(/^<svg /);
+        expect(files['calculations/Среднее - v1.svg']).toBeUndefined();
+        expect(files['calculations.md']).toContain('chart: calculations/Среднее - v2.svg');
         expect(files['calculations.md']).toMatch(/## Среднее\n\nv2 [^]*`mean\(x\)` = 1\n\nstated: 1\n\ndata: calculations\/Среднее - v1.csv[^]*repeated by Боб[^]*### Среднее\n\nv1 /);
         expect(files['papers.bib']).toContain('@article{LeCun2015');
         expect(Object.values(files).join()).not.toMatch(/SECRET|VECTOR/);

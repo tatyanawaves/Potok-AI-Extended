@@ -33,12 +33,13 @@ export const saveCalculation = async (
     const entry = previous?.[0].entry ?? doc(versionsOf(boardId)).id;
     const version = (previous?.[0].version ?? 0) + 1;
     const dataId = data ? await hashOf(data) : '';
+    const { chart, ...text } = fields;
     const batch = writeBatch(db);
     if (dataId && !previous?.some(v => v.dataId === dataId)) {
         batch.set(dataRef(boardId, entry, dataId), { text: data, by: uid, at: serverTimestamp() });
     }
     batch.set(versionRef(boardId, { entry, version }), {
-        ...fields, dataName: data ? fields.dataName : '', dataId, entry, version, result, engine: ENGINE,
+        ...text, ...(data && chart ? { chart } : {}), dataName: data ? fields.dataName : '', dataId, entry, version, result, engine: ENGINE,
         by: uid, byName: (name || 'User').slice(0, 60), at: serverTimestamp(), checks: {}
     });
     await batch.commit();

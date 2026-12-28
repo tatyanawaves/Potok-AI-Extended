@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { BoardMessage } from '../../types';
+import FormulaButton from '../FormulaButton';
 
 /**
  * A thread: the message it hangs from, the replies under it, and a box to
@@ -12,13 +13,14 @@ interface ThreadPanelProps {
     draft: string;
     busy: boolean;
     t: any;
+    language?: string;
     renderMessage: (message: BoardMessage) => React.ReactNode;
     onDraft: (value: string) => void;
     onSend: () => void;
     onClose: () => void;
 }
 
-const ThreadPanel: React.FC<ThreadPanelProps> = ({ root, replies, draft, busy, t, renderMessage, onDraft, onSend, onClose }) => {
+const ThreadPanel: React.FC<ThreadPanelProps> = ({ root, replies, draft, busy, t, language, renderMessage, onDraft, onSend, onClose }) => {
     const end = useRef<HTMLDivElement>(null);
     useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [replies.length]);
 
@@ -40,7 +42,10 @@ const ThreadPanel: React.FC<ThreadPanelProps> = ({ root, replies, draft, busy, t
             </div>
 
             <div className="shrink-0 border-t border-slate-800 p-3 flex gap-2">
+                <FormulaButton fieldId="thread-message" value={draft} onChange={onDraft} language={language}
+                    className="h-[42px] w-[38px] shrink-0 rounded-xl border border-slate-700 text-slate-400 hover:text-cyan-400 hover:border-cyan-500/40 transition-colors" />
                 <textarea
+                    id="thread-message"
                     value={draft}
                     onChange={e => onDraft(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSend(); } }}

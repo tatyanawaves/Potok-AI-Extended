@@ -143,7 +143,7 @@ const variance = (xs: number[]) => {
     return squares(xs) / (xs.length - 1);
 };
 /** Type 7, as in R and in Excel's PERCENTILE.INC. */
-const quantile = (xs: number[], p: number) => {
+export const quantile = (xs: number[], p: number) => {
     if (!(p >= 0 && p <= 1)) throw new CalcError('arguments', 'quantile');
     const sorted = [...xs].sort((a, b) => a - b), place = (xs.length - 1) * p, low = Math.floor(place);
     return sorted[low] + (place - low) * ((sorted[low + 1] ?? sorted[low]) - sorted[low]);
@@ -344,6 +344,8 @@ export interface CalcText {
     /** SHA-256 of the data, which is also its id; '' for a formula of plain numbers. */
     dataId: string;
     dataName: string;
+    /** Which columns to draw and how (see ./chartCore), as JSON; absent for no chart. */
+    chart?: string;
 }
 export interface CalcCheck { name: string; at: number; result: number }
 export interface CalcVersion extends CalcText {

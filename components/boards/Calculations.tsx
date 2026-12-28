@@ -8,6 +8,10 @@ import {
     CalcCheck, CalcError, CalcProblem, CalcResult, CalcVersion, ENGINE, FUNCTIONS, MAX_DATA_BYTES, MAX_FORMULA, Table,
     agrees, byEntry, calculate, sameResult, summaryOf, tableOf
 } from '../../services/calcCore';
+import { chartFrom, chartText, type Chart } from '../../services/chartCore';
+import { RichText } from '../RichText';
+import FormulaButton from '../FormulaButton';
+import { ChartChoice, ChartPicture, drawChart } from './ChartBox';
 import { deleteCalculation, loadCalcData, recordCheck, saveCalculation, subscribeToCalculations } from '../../services/calculations';
 import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
@@ -110,14 +114,15 @@ const Columns: React.FC<{ t: Words, table: Table }> = ({ t, table }) => {
     );
 };
 
-interface Shared { boardId: string; t: Words; name: string }
+interface Shared { boardId: string; t: Words; name: string; language?: string }
 
-const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boolean) => void, onDone: () => void }> = ({ boardId, t, name, versions, onDirty, onDone }) => {
+const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boolean) => void, onDone: () => void }> = ({ boardId, t, name, language, versions, onDirty, onDone }) => {
     const last = versions?.[0];
     const [title, setTitle] = useState(last?.title ?? '');
     const [stated, setStated] = useState(last?.stated ?? '');
     const [formula, setFormula] = useState(last?.formula ?? '');
     const [note, setNote] = useState(last?.note ?? '');
+    const [chart, setChart] = useState<Chart | null>(() => chartFrom(last?.chart));
     const [data, setData] = useState({ text: '', name: '' });
     const [typed, setTyped] = useState('');
     const [loaded, setLoaded] = useState(!last?.dataId);
@@ -145,16 +150,21 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
 
     const table = useMemo(() => { try { return { ...tableOf(data.text), problem: '' }; } catch (e) { return { columns: [], rows: [], problem: say(t, e) }; } }, [data.text]);
     const written = useDeferredValue(formula);
+    const drawing = useDeferredValue(chart);
+    const drawn = useMemo(() => drawing && data.text && !table.problem ? drawChart(drawing, table, language, e => say(t, e)) : {}, [drawing, table]);
+    // A chart alone is kept with the number of its rows.
+    const counted = !written.trim() && drawn.svg ? 'count()' : written;
     const work = useMemo((): { result?: CalcResult, problem?: string } => {
-        if (!written.trim() || table.problem) return {};
-        try { return { result: calculate(written, table) }; } catch (e) { return { problem: say(t, e) }; }
-    }, [written, table]);
-    const ready = loaded && title.trim() && work.result && written === formula;
+        if (!counted.trim() || table.problem) return {};
+        try { return { result: calculate(counted, table) }; } catch (e) { return { problem: say(t, e) }; }
+    }, [counted, table]);
+    const charted = !chart || !data.text || (drawing === chart && Boolean(drawn.svg));
+    const ready = loaded && title.trim() && work.result && written === formula && charted;
 
     const save = async () => {
         setBusy(true);
         try {
-            await saveCalculation(boardId, { title: title.trim(), stated: stated.trim(), formula: formula.trim(), note: note.trim(), dataName: data.name }, work.result!.value, data.text, name, versions);
+            await saveCalculation(boardId, { title: title.trim(), stated: stated.trim(), formula: counted.trim(), note: note.trim(), dataName: data.name, chart: chartText(chart) }, work.result!.value, data.text, name, versions);
             onDone();
         } catch (e) { setError(say(t, e)); setBusy(false); }
     };
@@ -178,6 +188,7 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
                     </>
                 )}
             </fieldset>
+            {data.text && !table.problem && <ChartChoice table={table} chart={chart} onChange={change(setChart)} drawn={drawn} name={safeName(title)} language={language} />}
             <label className="block">{t.formula}<textarea value={formula} onChange={e => change(setFormula)(e.target.value)} maxLength={MAX_FORMULA} rows={2} spellCheck={false} placeholder={EXAMPLES[0]} className={`${field} mt-1 font-mono`} /></label>
             <details className="text-slate-400"><summary className="cursor-pointer">{t.help}</summary>
                 <p className="mt-1 leading-relaxed">{t.helpText}</p>
@@ -187,7 +198,8 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
             </details>
             {work.problem && <p role="status" className="text-amber-300 break-words">{work.problem}</p>}
             {work.result && <Outcome t={t} stated={stated} result={work.result} />}
-            <label className="block">{t.note}<textarea value={note} onChange={e => change(setNote)(e.target.value)} maxLength={2000} rows={2} className={`${field} mt-1`} /></label>
+            <div><label className="block">{t.note}<textarea id="calculation-note" value={note} onChange={e => change(setNote)(e.target.value)} maxLength={2000} rows={2} className={`${field} mt-1`} /></label>
+                <FormulaButton fieldId="calculation-note" value={note} onChange={change(setNote)} maxLength={2000} language={language} /></div>
             {error && <p role="alert" className="text-rose-300 break-words">{error}</p>}
             <div className="flex gap-2">
                 <button className={main} disabled={busy || !ready}>{last ? t.saveNext(last.version + 1) : t.save}</button>
@@ -197,7 +209,7 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
     );
 };
 
-const Version: React.FC<Shared & { v: CalcVersion, uid: string, when: (at: number) => string }> = ({ boardId, t, name, v, uid, when }) => {
+const Version: React.FC<Shared & { v: CalcVersion, uid: string, when: (at: number) => string }> = ({ boardId, t, name, language, v, uid, when }) => {
     const [table, setTable] = useState<(Table & { text: string }) | null>(null);
     const [result, setResult] = useState<CalcResult | null>(null);
     const [error, setError] = useState('');
@@ -226,6 +238,11 @@ const Version: React.FC<Shared & { v: CalcVersion, uid: string, when: (at: numbe
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
     });
     const checks = Object.entries<CalcCheck>(v.checks);
+    const chart = useMemo(() => chartFrom(v.chart), [v.chart]);
+    // Drawn anew from the stored table, so its data are fetched at once.
+    useEffect(() => { if (chart) attempt(async () => { await load(); }); }, []);
+    const drawn = useMemo(() => chart && table ? drawChart(chart, table, language, e => say(t, e)) : {}, [chart, table]);
+    const [open, setOpen] = useState(false);
 
     return (
         <div className="border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
@@ -234,11 +251,12 @@ const Version: React.FC<Shared & { v: CalcVersion, uid: string, when: (at: numbe
             <p className="font-mono text-slate-200 bg-slate-950 rounded-lg p-2 whitespace-pre-wrap break-words">{v.formula}</p>
             <p className="text-base text-white font-bold break-all">{t.result}: {shown(v.result)}</p>
             <p><Agreement t={t} stated={v.stated} value={v.result} /></p>
-            {v.note && <p className="whitespace-pre-wrap break-words">{v.note}</p>}
+            <ChartPicture drawn={drawn} name={`${safeName(v.title)} - v${v.version}`} language={language} />
+            {v.note && <div className="whitespace-pre-wrap break-words"><RichText text={v.note} /></div>}
             {v.engine !== ENGINE && <p className="text-amber-300">{t.engine}</p>}
             <div className="flex flex-wrap gap-2">
                 <button onClick={repeat} disabled={busy} className={main}>{t.repeat}</button>
-                {v.dataId && <button onClick={() => attempt(async () => { await load(); })} disabled={busy || Boolean(table)} className={plain}>{t.show}{v.dataName && `: ${v.dataName}`}</button>}
+                {v.dataId && <button onClick={() => attempt(async () => { await load(); setOpen(true); })} disabled={busy || open} className={plain}>{t.show}{v.dataName && `: ${v.dataName}`}</button>}
                 {v.dataId && <button onClick={download} disabled={busy} className={plain}>{t.takeData}</button>}
             </div>
             {error && <p role="alert" className="text-rose-300 break-words">{error}</p>}
@@ -246,7 +264,7 @@ const Version: React.FC<Shared & { v: CalcVersion, uid: string, when: (at: numbe
                 {sameResult(result.value, v.result) ? t.same : t.notSame(shown(result.value))} {result.used.map(u => t.used(u.name, u.rows, u.missing)).join('; ')}
             </p>}
             {result && v.by === uid && <p className="text-slate-500">{t.own}</p>}
-            {table && table.columns.length > 0 && (
+            {(open || result) && table && table.columns.length > 0 && (
                 <div className="space-y-2">
                     <Columns t={t} table={table} />
                     <p className="text-slate-500">{table.rows.length > SHOWN_ROWS ? t.first(SHOWN_ROWS) : t.rows(table.rows.length)}</p>
@@ -276,6 +294,8 @@ const Calculations: React.FC<{ board: Board, settings: AISettings, onClose: () =
     const [versions, setVersions] = useState<CalcVersion[] | null>(null);
     const [view, setView] = useState<{ entry?: string, edit?: boolean }>({});
     const [dirty, setDirty] = useState(false);
+    /** Earlier versions fetch their tables only when looked at. */
+    const [earlier, setEarlier] = useState(false);
     const [error, setError] = useState('');
     const fail = useCallback((e: unknown) => setError(say(t, e)), [t]);
 
@@ -283,7 +303,7 @@ const Calculations: React.FC<{ board: Board, settings: AISettings, onClose: () =
     const entries = useMemo(() => byEntry(versions ?? []), [versions]);
     const opened = entries.find(e => e[0].entry === view.entry);
 
-    const show = (next: typeof view) => { setError(''); setDirty(false); setView(next); };
+    const show = (next: typeof view) => { setError(''); setDirty(false); setEarlier(false); setView(next); };
     const mayLeave = async () => !dirty || await confirm({ message: t.leave, confirmLabel: t.leaveYes, danger: true });
     const remove = async (entry: string) => {
         if (!(await confirm({ message: t.sure, confirmLabel: t.remove, danger: true }))) return;
@@ -291,7 +311,7 @@ const Calculations: React.FC<{ board: Board, settings: AISettings, onClose: () =
         try { await deleteCalculation(boardId, entry); } catch (e) { fail(e); }
     };
     const when = (at: number) => dateText(at, settings.language, { year: true, time: true });
-    const shared = { boardId, t, name: settings.agentName };
+    const shared = { boardId, t, name: settings.agentName, language: settings.language };
 
     return createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3" role="dialog" aria-modal="true" aria-label={t.heading}>
@@ -312,8 +332,8 @@ const Calculations: React.FC<{ board: Board, settings: AISettings, onClose: () =
                                 <p className="text-xs text-slate-500 leading-relaxed">{t.means}</p>
                                 <Version key={opened[0].version} {...shared} v={opened[0]} uid={uid} when={when} />
                                 <button onClick={() => show({ entry: view.entry, edit: true })} className={`${plain} text-xs`}>{t.edit}</button>
-                                {opened.length > 1 && <details><summary className="cursor-pointer text-xs text-slate-400">{t.earlier}: {opened.length - 1}</summary>
-                                    <div className="space-y-3 mt-2">{opened.slice(1).map(v => <Version key={v.version} {...shared} v={v} uid={uid} when={when} />)}</div></details>}
+                                {opened.length > 1 && <details onToggle={e => setEarlier(e.currentTarget.open)}><summary className="cursor-pointer text-xs text-slate-400">{t.earlier}: {opened.length - 1}</summary>
+                                    <div className="space-y-3 mt-2">{earlier && opened.slice(1).map(v => <Version key={v.version} {...shared} v={v} uid={uid} when={when} />)}</div></details>}
                             </div>
                         ) : (
                             <div className="space-y-3">

@@ -4,7 +4,8 @@ import type { KnowledgeChunk, KnowledgeDoc } from './knowledgeCore';
 import { toBibtex, type Paper } from './papersCore';
 import { FIELDS, byEntry, type DecisionVersion } from './decisionsCore';
 import { toCsv, type Labeling } from './labelingCore';
-import { byEntry as byCalculation, type CalcVersion } from './calcCore';
+import { byEntry as byCalculation, tableOf, type CalcVersion } from './calcCore';
+import { chartFrom, chartSvg } from './chartCore';
 import { INCLUDE, isScreen, resultOf, screenCsv } from './screeningCore';
 import { extractionCsv } from './extractionCore';
 import type { Extraction } from './extraction';
@@ -93,10 +94,16 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         if (!isScreen(set)) out[unique('labelings/', `${safeName(set.title)}.csv`)] = `\ufeff${toCsv(set, items, first, second, labels.final ?? {})}`;
     }
     out['data/labelings.json'] = json(a.labelings);
-    const tables = new Map<string, string>();
+    const tables = new Map<string, string>(), charts = new Map<CalcVersion, string>();
     for (const [last, ...earlier] of byCalculation(a.calculations)) {
         for (const v of [last, ...earlier].reverse()) {
             const id = `${v.entry}_${v.dataId}`, text = a.calcData.find(d => d.id === id)?.text;
+            const chart = chartFrom(v.chart);
+            if (chart && text !== undefined) try {
+                const svg = chartSvg(chart, tableOf(text), 'en'), path = unique('calculations/', `${safeName(v.title)} - v${v.version}.svg`);
+                out[path] = svg;
+                charts.set(v, path);
+            } catch { /* The choice of columns is still in data/calculations.json. */ }
             if (text === undefined || tables.has(id)) continue;
             tables.set(id, unique('calculations/', `${safeName(v.title)} - v${v.version}.csv`));
             out[tables.get(id)!] = `\ufeff${text}`;
@@ -106,6 +113,7 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         `${i ? '###' : '##'} ${v.title}`, `v${v.version} · ${when(v.at)} · ${v.byName}`, `\`${v.formula}\` = ${v.result}`,
         ...(v.stated ? [`stated: ${v.stated}`] : []),
         ...(v.dataId ? [`data: ${tables.get(`${v.entry}_${v.dataId}`) ?? 'missing'} (SHA-256 ${v.dataId})`] : []),
+        ...(charts.has(v) ? [`chart: ${charts.get(v)}`] : []),
         ...Object.values(v.checks).map(c => `- repeated by ${c.name}, ${when(c.at)}: ${c.result}`), ...(v.note ? [v.note] : [])
     ].join('\n\n')).join('\n\n'))].join('\n\n') + '\n';
     out['data/calculations.json'] = json(a.calculations);

@@ -319,10 +319,12 @@ describe('calculations', () => {
         await assertFails(put('bob', 1, { formula: '' }));
         await assertFails(put('bob', 1, { checks: { alice: { name: 'A', at: 1, result: 1 } } }));
         await assertFails(put('bob', 1, {}, false));
+        await assertFails(put('bob', 1, { chart: 'x'.repeat(1001) }));
+        await assertFails(put('bob', 1, { chart: { kind: 'points' } }));
         await assertSucceeds(put('bob', 1));
         await assertFails(put('alice', 1, {}, false));
         await assertFails(put('alice', 3));
-        await assertSucceeds(put('alice', 2, { formula: 'sum(x)' }));
+        await assertSucceeds(put('alice', 2, { formula: 'sum(x)', chart: '{"kind":"histogram","x":"x"}' }));
 
         const check = (uid: string, who = uid, more: Record<string, unknown> = {}) =>
             updateDoc(doc(as(uid), at(1)), { [`checks.${who}`]: { name: 'N', at: serverTimestamp(), result: 1.5 }, ...more });

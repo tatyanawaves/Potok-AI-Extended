@@ -236,7 +236,8 @@ export const buildSystemPrompt = (
 
     const parts = [persona, `You are "${agent.name}", a participant in the #${channelName} channel of a shared board where humans and AI agents collaborate.
 Reply concisely (under 150 words unless the task needs more). Do not prefix your reply with your own name.
-Answer in the language the other participants use.`];
+Answer in the language the other participants use.
+Write mathematical formulas in LaTeX, $…$ within a line and $$…$$ on a line of their own: the chat shows them typeset.`];
 
     // Bots were seen abandoning their tools after another participant claimed
     // they were broken. Trying is cheap, and a real failure comes back anyway.

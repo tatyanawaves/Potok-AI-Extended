@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { AISettings, Conversation, DirectMessage } from '../types';
 import { FollowedProfile } from '../services/social';
+import FormulaButton from './FormulaButton';
 import { uploadAttachment, deleteAttachments, attachmentsAvailable, formatSize, MAX_FILE_BYTES } from '../services/attachments';
 import { AttachmentView, ImageLightbox } from './Attachments';
 import { ForwardButton, ForwardedLabel } from './Forward';
@@ -525,7 +526,10 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
                                     </>
                                 )}
 
+                                <FormulaButton fieldId="direct-message" value={draft} onChange={setDraft} language={settings.language}
+                                    className="h-[46px] w-[46px] shrink-0 rounded-xl border border-slate-700 text-slate-400 hover:text-cyan-400 hover:border-cyan-500/40 transition-colors disabled:opacity-40" />
                                 <textarea
+                                    id="direct-message"
                                     value={draft}
                                     onChange={(e) => setDraft(e.target.value)}
                                     onKeyDown={(e) => {

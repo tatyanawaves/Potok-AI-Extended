@@ -7,6 +7,8 @@ import {
     DecisionDraft, DecisionField, DecisionSource, DecisionText, DecisionVersion, EMPTY_DECISION, FIELDS, MAX_FIELD, byEntry, discussionOf, sourceOf
 } from '../../services/decisionsCore';
 import { MAX_SHOWN, deleteDecision, findDecisions, saveDecision, subscribeToDecisions } from '../../services/decisions';
+import { RichText } from '../RichText';
+import FormulaButton from '../FormulaButton';
 import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
 
@@ -58,9 +60,9 @@ const textOf = (v: DecisionText): DecisionText => ({ decision: v.decision, reaso
 const Version: React.FC<{ v: DecisionVersion, t: Words, locale: string }> = ({ v, t, locale }) => (
     <div>
         {v.withdrawn && <span className="inline-block mb-1 px-2 py-0.5 rounded bg-rose-950/50 text-rose-300 text-xs">{t.withdrawn}</span>}
-        <p className={`text-slate-100 whitespace-pre-wrap break-words ${v.withdrawn ? 'line-through decoration-slate-500' : ''}`}>{v.decision}</p>
+        <div className={`text-slate-100 whitespace-pre-wrap break-words ${v.withdrawn ? 'line-through decoration-slate-500' : ''}`}><RichText text={v.decision} /></div>
         {FIELDS.filter(f => f !== 'decision' && v[f]).map(f => (
-            <p key={f} className="text-xs text-slate-400 whitespace-pre-wrap break-words mt-1"><b className="text-slate-300">{t.fields[f]}:</b> {v[f]}</p>
+            <div key={f} className="text-xs text-slate-400 whitespace-pre-wrap break-words mt-1"><b className="text-slate-300">{t.fields[f]}:</b> <RichText text={v[f]} /></div>
         ))}
         <p className="text-xs text-slate-500 mt-1.5 break-words">{t.version} {v.version} · {v.byName} · {new Date(v.at).toLocaleString(locale)}</p>
     </div>
@@ -199,11 +201,13 @@ const DecisionLog: React.FC<Props> = ({ board, settings, channelName, messages, 
                         <form onSubmit={e => { e.preventDefault(); save(); }} className="space-y-3">
                             {editing.source && sourceLine(editing.source)}
                             {FIELDS.map((f: DecisionField) => (
-                                <label key={f} className="block text-xs">{t.fields[f]}{f === 'decision' ? ` (${t.required})` : ''}
-                                    <textarea value={editing.text[f]} maxLength={MAX_FIELD} rows={f === 'decision' ? 3 : 2} disabled={busy === 'save'}
+                                <div key={f}><label className="block text-xs">{t.fields[f]}{f === 'decision' ? ` (${t.required})` : ''}
+                                    <textarea id={`decision-${f}`} value={editing.text[f]} maxLength={MAX_FIELD} rows={f === 'decision' ? 3 : 2} disabled={busy === 'save'}
                                         onChange={e => { const value = e.target.value; setEditing(now => now && { ...now, text: { ...now.text, [f]: value } }); }}
                                         className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm text-slate-200" />
                                 </label>
+                                <span className="text-xs"><FormulaButton fieldId={`decision-${f}`} value={editing.text[f]} maxLength={MAX_FIELD} disabled={busy === 'save'} language={settings.language}
+                                    onChange={value => setEditing(now => now && { ...now, text: { ...now.text, [f]: value } })} /></span></div>
                             ))}
                             {editing.previous && (
                                 <label className="flex items-center gap-2 text-xs">

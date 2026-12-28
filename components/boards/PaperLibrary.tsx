@@ -7,6 +7,8 @@ import { subscribeToKnowledge } from '../../services/knowledge';
 import { MAX_NOTE, MAX_PAPERS, Paper, PaperData, cleanPaper, doiOf, parseLibrary, skippedIn, toBibtex } from '../../services/papersCore';
 import { addPapers, deletePaper, lookUpDoi, markRead, savePaper, subscribeToPapers } from '../../services/papers';
 import { safeName } from '../../services/boardExportCore';
+import { RichText, parseRichText } from '../RichText';
+import FormulaButton from '../FormulaButton';
 import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
 import { decodeText } from '../../services/labelingCore';
@@ -52,7 +54,7 @@ type Words = typeof TEXT.ru;
 const shortAuthors = (authors: string[]) =>
     authors.slice(0, 3).map(a => a.split(',')[0]).join(', ') + (authors.length > 3 ? ` +${authors.length - 3}` : '');
 
-const PaperRow: React.FC<{ paper: Paper, board: Board, documents: KnowledgeDoc[], t: Words, act: (action: () => Promise<unknown>, done?: string) => Promise<boolean>, onRemove: () => void }> = ({ paper, board, documents, t, act, onRemove }) => {
+const PaperRow: React.FC<{ paper: Paper, board: Board, language?: string, documents: KnowledgeDoc[], t: Words, act: (action: () => Promise<unknown>, done?: string) => Promise<boolean>, onRemove: () => void }> = ({ paper, board, language, documents, t, act, onRemove }) => {
     const uid = auth.currentUser?.uid ?? '';
     const [open, setOpen] = useState(false);
     // null: not being edited, so the note shown stays the one others save.
@@ -85,10 +87,12 @@ const PaperRow: React.FC<{ paper: Paper, board: Board, documents: KnowledgeDoc[]
             {open && (
                 <div className="mt-3 space-y-3 text-xs">
                     {paper.abstract && <p className="text-slate-400 leading-relaxed"><b>{t.abstract}.</b> {paper.abstract}</p>}
-                    <label className="block">{t.note}
-                        <textarea value={draft ?? paper.note} maxLength={MAX_NOTE} rows={3} onChange={e => setDraft(e.target.value)}
+                    <div><label className="block">{t.note}
+                        <textarea id={`paper-note-${paper.id}`} value={draft ?? paper.note} maxLength={MAX_NOTE} rows={3} onChange={e => setDraft(e.target.value)}
                             className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm text-slate-200" />
                     </label>
+                        <FormulaButton fieldId={`paper-note-${paper.id}`} value={draft ?? paper.note} onChange={setDraft} maxLength={MAX_NOTE} language={language} /></div>
+                    {parseRichText(draft ?? paper.note).some(s => s.kind === 'math') && <div className="whitespace-pre-wrap break-words text-slate-200"><RichText text={draft ?? paper.note} /></div>}
                     {draft !== null && draft !== paper.note && (
                         <button onClick={async () => { if (await act(() => savePaper(board.id!, paper.id, { note: draft.trim() }), t.saved)) setDraft(null); }}
                             className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-500">{t.save}</button>
@@ -226,7 +230,7 @@ const PaperLibrary: React.FC<{ board: Board, place: WatchPlace, start?: 'list' |
                     {papers && !shown.length && <p className="text-slate-500">{papers.length ? t.none : t.empty}</p>}
                     <ul className="space-y-2">
                         {shown.map(p => (
-                            <PaperRow key={p.id} paper={p} board={board} documents={documents} t={t} act={act}
+                            <PaperRow language={language} key={p.id} paper={p} board={board} documents={documents} t={t} act={act}
                                 onRemove={async () => { if (await confirm({ message: t.sure(p.title), confirmLabel: t.remove, danger: true })) act(() => deletePaper(board.id!, p.id)); }} />
                         ))}
                     </ul>

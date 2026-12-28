@@ -9,6 +9,7 @@ import { subscribeToSpend } from '../services/spend';
 import { spendOn, formatTokens, estimateDiscussionRequests, formatCost } from '../services/usage';
 import { SpendState } from '../types';
 import { AISettings, Board, BoardChannel, BoardMember, BoardMessage, MessageAttachment } from '../types';
+import FormulaButton from './FormulaButton';
 import { uploadAttachment, deleteAttachments, attachmentsAvailable, formatSize, MAX_FILE_BYTES } from '../services/attachments';
 import { ImageLightbox } from './Attachments';
 import { translations } from '../translations';
@@ -1479,6 +1480,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     root={messages.find(m => m.id === openThreadId) || null}
                                     replies={messages.filter(m => m.threadId === openThreadId)}
                                     draft={threadDraft}
+                                    language={settings.language}
                                     busy={isAgentThinking || isRunning}
                                     t={t}
                                     renderMessage={m => renderMessage(m)}
@@ -1577,7 +1579,10 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     </>
                                 )}
 
+                                <FormulaButton fieldId="board-message" value={draft} onChange={setDraft} disabled={!activeChannelId} language={settings.language}
+                                    className="h-[46px] w-[46px] shrink-0 rounded-xl border border-slate-700 text-slate-400 hover:text-cyan-400 hover:border-cyan-500/40 transition-colors disabled:opacity-40" />
                                 <textarea
+                                    id="board-message"
                                     value={draft}
                                     onChange={(e) => setDraft(e.target.value)}
                                     onKeyDown={handleKeyDown}

@@ -472,7 +472,8 @@ service cloud.firestore {
         allow read: if isBoardMember(boardId);
         allow create: if isBoardMember(boardId) && boardOpen(boardId)
                       && calc().keys().hasOnly(['entry', 'version', 'title', 'stated', 'formula', 'note', 'dataId', 'dataName',
-                         'result', 'engine', 'by', 'byName', 'at', 'checks'])
+                         'result', 'engine', 'by', 'byName', 'at', 'checks', 'chart'])
+                      && (!('chart' in calc()) || short('chart', 1000))
                       && calc().entry is string && calc().entry.matches('^[A-Za-z0-9]{10,40}$')
                       && calc().version is int && calc().version >= 1
                       && versionId == calc().entry + '_' + string(calc().version)
