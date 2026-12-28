@@ -61,4 +61,15 @@ describe('Independent Review Worker boundary', () => {
         expect(result.status).toBe(403);
         expect(await result.json()).toEqual({ error: 'access_denied' });
     });
+
+    it('only uses redirect modes that Cloudflare Workers support', async () => {
+        const fetch = vi.fn(async (url: string, _init: RequestInit) => url.includes('/documents/users/')
+            ? Response.json({ fields: { following: { arrayValue: { values: [{ stringValue: 'a' }, { stringValue: 'b' }] } } } })
+            : Response.json({ rows: [['{}']] }));
+        vi.stubGlobal('fetch', fetch);
+        const result = await call({ op: 'create', key, payload: { reviewerA: 'a', reviewerB: 'b' } },
+            { INDEPENDENT_REVIEW_ENABLED: 'true' });
+        expect(result.status).toBe(200);
+        expect(fetch.mock.calls.map(([, init]) => init.redirect)).toEqual(['manual', 'manual']);
+    });
 });

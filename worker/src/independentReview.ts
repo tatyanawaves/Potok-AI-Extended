@@ -48,6 +48,7 @@ async function readBody(request: Request): Promise<unknown> {
     }
 }
 
+// Workers reject redirect: 'error' at run time; 'manual' leaves a 3xx, which is not ok below.
 async function verifyContacts(env: ReviewEnv, uid: string, token: string, payload: Record<string, unknown>) {
     const { reviewerA, reviewerB } = payload;
     if (typeof reviewerA !== 'string' || typeof reviewerB !== 'string' ||
@@ -61,7 +62,7 @@ async function verifyContacts(env: ReviewEnv, uid: string, token: string, payloa
     const response = await fetch(base + '/v1/projects/' + encodeURIComponent(env.FIREBASE_PROJECT_ID) +
         '/databases/(default)/documents/users/' + encodeURIComponent(uid) + '?mask.fieldPaths=following', {
         headers: { Authorization: 'Bearer ' + token },
-        redirect: 'error', signal: AbortSignal.timeout(8000)
+        redirect: 'manual', signal: AbortSignal.timeout(8000)
     });
     if (!response.ok) throw new ReviewError(response.status === 404 ? 'contacts_only' : 'unavailable',
         response.status === 404 ? 403 : 503);
@@ -85,7 +86,7 @@ async function queryReview(connection: string, params: Array<string | null>): Pr
             'Neon-Raw-Text-Output': 'true',
             'Neon-Array-Mode': 'true'
         },
-        redirect: 'error', signal: AbortSignal.timeout(10000),
+        redirect: 'manual', signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
             query: 'SELECT independent_review.dispatch($1::text, $2::text, $3::uuid, $4::uuid, $5::jsonb)',
             params
