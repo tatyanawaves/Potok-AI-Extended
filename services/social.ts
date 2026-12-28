@@ -90,6 +90,29 @@ export const resolveFollowing = async (
 };
 
 /**
+ * Subscriptions of the account that signed in.
+ *
+ * The account's own list wins over the one kept in this browser, which is empty
+ * on a new device and may belong to whoever was signed in here before. The local
+ * copy is used only when the account cannot be read, and is then never reported
+ * as migrated, so it cannot be written over the real list.
+ */
+export const loadFollowing = async (
+    uid: string,
+    local: string[],
+    source: ProfileSource
+): Promise<ResolvedFollowing> => {
+    let stored: unknown;
+    try {
+        stored = (await source.byUid(uid))?.following;
+    } catch (error) {
+        console.error('[Social] Could not read subscriptions of the account', error);
+        return { ...await resolveFollowing(local, source), migrated: false };
+    }
+    return resolveFollowing(Array.isArray(stored) ? stored : [], source);
+};
+
+/**
  * Whether a post belongs to someone followed.
  *
  * Checks the uid first and falls back to the display name, which is what older

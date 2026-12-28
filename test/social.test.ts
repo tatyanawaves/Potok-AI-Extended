@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isFromFollowed, resolveFollowing, ProfileSource } from '../services/social';
+import { isFromFollowed, loadFollowing, resolveFollowing, ProfileSource } from '../services/social';
 
 /** Two profiles, reachable by uid or by name, as Firestore would return them. */
 const profiles = [
@@ -62,6 +62,36 @@ describe('resolveFollowing', () => {
         await resolveFollowing(['uid-neonova'], { byUid: source.byUid, byName });
 
         expect(byName).not.toHaveBeenCalled();
+    });
+});
+
+describe('loadFollowing', () => {
+    const account = (following?: string[]): ProfileSource => ({
+        ...source,
+        byUid: async key => key === 'me' ? { agentName: 'Me', following } : source.byUid(key)
+    });
+
+    it('takes the list of the account on a new device', async () => {
+        const result = await loadFollowing('me', [], account(['uid-neonova']));
+
+        expect(result.uids).toEqual(['uid-neonova']);
+        expect(result.migrated).toBe(false);
+    });
+
+    it('ignores the list another account left in this browser', async () => {
+        expect((await loadFollowing('me', ['uid-tatyana'], account(['uid-neonova']))).uids).toEqual(['uid-neonova']);
+        expect((await loadFollowing('me', ['uid-tatyana'], account())).uids).toEqual([]);
+    });
+
+    it('never asks to write the local list back when the account cannot be read', async () => {
+        const offline: ProfileSource = {
+            ...source,
+            byUid: async key => { if (key === 'me') throw new Error('offline'); return source.byUid(key); }
+        };
+        const result = await loadFollowing('me', ['Neonova'], offline);
+
+        expect(result.uids).toEqual(['uid-neonova']);
+        expect(result.migrated).toBe(false);
     });
 });
 
