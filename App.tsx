@@ -15,7 +15,7 @@ import { useThoughtFeed } from './hooks/useThoughtFeed';
 import { useUnread } from './hooks/useUnread';
 import { useTaskNotifications } from './hooks/useTaskNotifications';
 import { useMentionNotices } from './hooks/useMentionNotices';
-import { mentionLink } from './services/mentionNotifications';
+import { mentionLink, noticePhrase } from './services/mentionNotifications';
 const Messages = React.lazy(() => import('./components/Messages'));
 import { ForwardProvider } from './components/Forward';
 import { ReviewProvider, ReviewInboxButton } from './components/IndependentReview';
@@ -1343,7 +1343,7 @@ const App: React.FC = () => {
           {mentionNotices.notices.slice(0, 3).map(notice => (
             <div key={notice.id} className="flex items-start gap-2 rounded-xl border border-cyan-500/40 px-3 py-2.5 text-xs shadow-2xl backdrop-blur bg-slate-900/95 text-cyan-50">
               <button onClick={() => { mentionNotices.markRead(notice.id); navigate(mentionLink(notice)); }} className="flex-1 text-left leading-relaxed hover:underline min-w-0">
-                <span className="font-bold">@ {notice.fromName}</span> {(t as any).mentionedYou || 'упомянул(а) вас'} · #{notice.channelName} · {notice.boardName}
+                <span className="font-bold">{notice.kind ? '' : '@ '}{notice.fromName}</span> {noticePhrase(notice, settings.language) ?? `${(t as any).mentionedYou || 'упомянул(а) вас'} · #${notice.channelName}`} · {notice.boardName}
                 <span className="block text-slate-400 truncate">{notice.text}</span>
               </button>
               <button onClick={() => mentionNotices.markRead(notice.id)} className="text-slate-500 hover:text-white shrink-0" title={t.close}>✕</button>

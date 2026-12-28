@@ -12,6 +12,8 @@ import {
 import { safeName } from '../../services/boardExportCore';
 import { TableFileError, readTableFile } from '../../services/tableFile';
 import { tableProblem } from './Calculations';
+import { notifyAssigned, notifyToSettle } from '../../services/assigned';
+import type { NoticePlace } from '../../services/mentionNotifications';
 import { useConfirm } from '../Confirm';
 
 /** Blind labelling of texts by two people, and how far they agree. */
@@ -72,7 +74,7 @@ const field = 'w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-s
 
 interface PartProps { boardId: string; t: Words; onError: (error: unknown) => void }
 
-const NewSet: React.FC<PartProps & { board: Board, name: string, onDirty: (dirty: boolean) => void, onDone: () => void }> = ({ boardId, board, name, t, onError, onDirty, onDone }) => {
+const NewSet: React.FC<PartProps & { board: Board, place: NoticePlace, onDirty: (dirty: boolean) => void, onDone: () => void }> = ({ boardId, board, place, t, onError, onDirty, onDone }) => {
     const people = board.members.filter(m => !isBot(m));
     const [title, setTitle] = useState('');
     const [instructions, setInstructions] = useState('');
@@ -107,10 +109,12 @@ const NewSet: React.FC<PartProps & { board: Board, name: string, onDirty: (dirty
     const save = async () => {
         setBusy(true);
         try {
-            await createLabeling(boardId, {
+            const set = {
                 title: title.trim(), instructions: instructions.trim(), categories: names, raters,
                 raterNames: raters.map(id => (people.find(p => p.id === id)?.name || 'User').slice(0, 60))
-            }, items, name);
+            };
+            await createLabeling(boardId, set, items, place.name);
+            notifyAssigned(set, place);
             onDone();
         } catch (e) { onError(e); setBusy(false); }
     };
@@ -155,7 +159,7 @@ const NewSet: React.FC<PartProps & { board: Board, name: string, onDirty: (dirty
 };
 
 /** `show` draws an item that is not plain text. */
-export const Labels: React.FC<PartProps & { set: Labeling, uid: string, show?: (item: any) => React.ReactNode }> = ({ boardId, set, uid, show, t, onError }) => {
+export const Labels: React.FC<PartProps & { set: Labeling, uid: string, place: NoticePlace, show?: (item: any) => React.ReactNode }> = ({ boardId, set, uid, place, show, t, onError }) => {
     const confirm = useConfirm();
     const [items, setItems] = useState<string[] | null>(null);
     const [labels, setLabels] = useState<number[] | null>(null);
@@ -208,7 +212,7 @@ export const Labels: React.FC<PartProps & { set: Labeling, uid: string, show?: (
         clearTimeout(timer.current);
         timer.current = undefined;
         setState('finishing');
-        try { await finishLabeling(boardId, set.id, latest.current!); }
+        try { await finishLabeling(boardId, set.id, latest.current!); notifyToSettle(boardId, set.id, place); }
         catch (e) { setState(''); onError(e); }
     };
 
@@ -347,7 +351,7 @@ const Results: React.FC<PartProps & { set: Labeling, uid: string }> = ({ boardId
     );
 };
 
-const BlindLabeling: React.FC<{ board: Board, settings: AISettings, onClose: () => void }> = ({ board, settings, onClose }) => {
+const BlindLabeling: React.FC<{ board: Board, settings: AISettings, channel: NoticePlace['channel'], onClose: () => void }> = ({ board, settings, channel, onClose }) => {
     const t = TEXT[settings.language as keyof typeof TEXT] ?? TEXT.ru;
     const confirm = useConfirm();
     const boardId = board.id!;
@@ -374,6 +378,7 @@ const BlindLabeling: React.FC<{ board: Board, settings: AISettings, onClose: () 
     };
     const toLabel = (s: Labeling) => s.raters.includes(uid) && !s.done.includes(uid);
     const part = { boardId, t, onError: say };
+    const place: NoticePlace = { board: { id: boardId, name: board.name }, channel, name: settings.agentName };
 
     return createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3" role="dialog" aria-modal="true" aria-label={t.heading}>
@@ -388,9 +393,9 @@ const BlindLabeling: React.FC<{ board: Board, settings: AISettings, onClose: () 
                     {error && <p role="alert" className="text-xs text-rose-300 break-words">{error}</p>}
                 </div>
                 <div className="flex-1 overflow-y-auto p-4">
-                    {view === 'new' ? <NewSet {...part} board={board} name={settings.agentName} onDirty={setDirty} onDone={() => show('list')} />
+                    {view === 'new' ? <NewSet {...part} board={board} place={place} onDirty={setDirty} onDone={() => show('list')} />
                         : opened ? (isOpen(opened) ? <Results key={opened.id} {...part} set={opened} uid={uid} />
-                            : toLabel(opened) ? <Labels key={opened.id} {...part} set={opened} uid={uid} />
+                            : toLabel(opened) ? <Labels key={opened.id} {...part} set={opened} uid={uid} place={place} />
                                 : <p role="status">{t.wait}</p>)
                             : <div className="space-y-3">
                                 <button onClick={() => show('new')} className={`${main} text-xs`}>{t.create}</button>

@@ -119,7 +119,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     const [sidePanel, setSidePanel] = useState<'members' | 'memory' | 'computer' | 'thread' | 'schedules' | null>(null);
     // The thread open in the side panel (its root message's id), and its reply box.
     const [documents, setDocuments] = useState<KnowledgeDoc[] | null>(null);
-    const [showPapers, setShowPapers] = useState(false);
+    const [showPapers, setShowPapers] = useState<false | 'list' | 'review'>(false);
     /** The decision log, opened by its button or from a message. */
     const [showLabeling, setShowLabeling] = useState(false);
     const [showCalculations, setShowCalculations] = useState(false);
@@ -438,8 +438,13 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
         if (channel) setActiveChannelId(channel);
         const thread = params.get('thread');
         if (thread) openThread(thread);
+        const open = params.get('open');
+        if (open === 'labeling') setShowLabeling(true);
+        // An open library stays as it is: a review being filled in must not be lost.
+        if (open === 'review') setShowPapers(now => now || 'review');
+        // The key too: the same notice can be followed twice.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [location.search]);
+    }, [location.search, location.key]);
 
     useEffect(() => {
         const botIds = new Set((activeBoard?.botIds || []) as string[]);
@@ -1233,12 +1238,13 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                 {activeChannelId && <Hint id="meeting" />}
 
                                 <button
-                                    onClick={() => setShowPapers(true)}
+                                    onClick={() => setShowPapers('list')}
                                     className="px-3 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-wider border transition-all border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200"
                                 >
                                     {t.papers || 'Статьи'}
                                 </button>
                                 {showPapers && <PaperLibrary
+                                    start={showPapers}
                                     key={activeBoard.id}
                                     board={activeBoard}
                                     place={{
@@ -1280,7 +1286,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                 >
                                     {({ en: 'Labelling', kk: 'Белгілеу' } as Record<string, string>)[settings.language || ''] || 'Разметка'}
                                 </button>
-                                {showLabeling && <BlindLabeling key={activeBoard.id} board={activeBoard} settings={settings} onClose={() => setShowLabeling(false)} />}
+                                {showLabeling && <BlindLabeling key={activeBoard.id} board={activeBoard} settings={settings} channel={{ id: activeChannelId || '', name: activeChannel?.name || '' }} onClose={() => setShowLabeling(false)} />}
 
                                 <button
                                     onClick={() => setShowCalculations(true)}

@@ -105,9 +105,9 @@ const PaperRow: React.FC<{ paper: Paper, board: Board, documents: KnowledgeDoc[]
     );
 };
 
-const PaperLibrary: React.FC<{ board: Board, place: WatchPlace, onClose: () => void }> = ({ board, place, onClose }) => {
+const PaperLibrary: React.FC<{ board: Board, place: WatchPlace, start?: 'list' | 'review', onClose: () => void }> = ({ board, place, start = 'list', onClose }) => {
     const { language, agentName: userName } = place.settings;
-    const [tab, setTab] = useState<'list' | 'watch' | 'review'>('list');
+    const [tab, setTab] = useState<'list' | 'watch' | 'review'>(start);
     const [dirty, setDirty] = useState(false);
     const t = TEXT[language as keyof typeof TEXT] ?? TEXT.ru;
     const confirm = useConfirm();
@@ -214,7 +214,7 @@ const PaperLibrary: React.FC<{ board: Board, place: WatchPlace, onClose: () => v
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
                     {tab === 'watch' ? <PaperWatch board={board} {...place} />
-                        : tab === 'review' ? <PaperReview board={board} settings={place.settings} papers={papers ?? []} onDirty={setDirty} /> : <>
+                        : tab === 'review' ? <PaperReview board={board} settings={place.settings} channel={place.channels.find(c => c.id === place.channelId) ?? { id: '', name: '' }} papers={papers ?? []} onDirty={setDirty} /> : <>
                     {papers && papers.length > 0 && (
                         <div className="flex flex-wrap items-center gap-3 text-xs">
                             <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t.search} aria-label={t.search}

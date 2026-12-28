@@ -73,7 +73,10 @@ const ru = {
         notFound: 'Доска не найдена',
         nameTaken: 'Участник с таким именем уже есть — упоминания станут неоднозначными',
         tasksStopping: 'Задачи ещё останавливаются. Повторите удаление после их завершения.',
-        person: 'человек'
+        person: 'человек',
+        toLabel: 'просит вас разметить тексты',
+        toReview: 'просит вас отобрать статьи',
+        toSettle: 'закончил(а) свою часть. Есть расхождения, которые нужно решить'
     },
     server: {
         noConnectors: 'Коннекторы недоступны',
@@ -198,7 +201,10 @@ const en: Messages = {
         notFound: 'Board not found',
         nameTaken: 'There is already a member with this name — mentions would be ambiguous',
         tasksStopping: 'Tasks are still stopping. Delete again when they have finished.',
-        person: 'person'
+        person: 'person',
+        toLabel: 'asks you to label texts',
+        toReview: 'asks you to screen papers',
+        toSettle: 'has finished their part. There are disagreements to settle'
     },
     server: {
         noConnectors: 'Connectors are not available',
@@ -321,7 +327,10 @@ const kk: Messages = {
         notFound: 'Тақта табылмады',
         nameTaken: 'Мұндай атпен мүше бар — атап шақырғанда кім екені түсініксіз болады',
         tasksStopping: 'Тапсырмалар әлі тоқтап жатыр. Олар аяқталғаннан кейін жоюды қайталаңыз.',
-        person: 'адам (аты жоқ)'
+        person: 'адам (аты жоқ)',
+        toLabel: 'сізден мәтіндерді белгілеуді сұрайды',
+        toReview: 'сізден мақалаларды іріктеуді сұрайды',
+        toSettle: 'өз бөлігін аяқтады. Шешілуі керек келіспеушіліктер бар'
     },
     server: {
         noConnectors: 'Коннекторлар қолжетімсіз',

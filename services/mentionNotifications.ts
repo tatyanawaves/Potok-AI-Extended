@@ -1,7 +1,8 @@
 import { addDoc, collection, doc, limit, onSnapshot, orderBy, query, updateDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { BoardMember } from '../types';
 import { mentionedPeople, mentionLink } from './mentions';
+import { say } from './uiMessages';
 
 export { mentionedPeople, mentionLink };
 
@@ -20,6 +21,10 @@ export interface MentionNotice {
     channelId: string;
     channelName: string;
     threadId?: string;
+    /** Absent for an @mention. */
+    kind?: 'assigned' | 'settle';
+    /** The board's window that the notice leads to. */
+    open?: 'labeling' | 'review';
     text: string;
     createdAt: number;
     read: boolean;
@@ -46,6 +51,33 @@ export const notifyMentioned = async (options: {
         createdAt: Date.now(),
         read: false
     }).catch(error => console.warn('[Mentions] Could not notify', person.name, error))));
+};
+
+export interface NoticePlace {
+    board: { id: string, name: string };
+    channel: { id: string, name: string };
+    /** The writer's name. */
+    name: string;
+}
+
+/** A notice about work on the board, to everyone named but the writer. Never throws. */
+export const notifyPeople = async (
+    people: string[], { board, channel, name }: NoticePlace, notice: Required<Pick<MentionNotice, 'kind' | 'open' | 'text'>>
+): Promise<void> => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    await Promise.all(people.filter(id => id !== uid).map(id => addDoc(collection(db, 'users', id, 'notifications'), {
+        from: uid, fromName: (name || 'User').slice(0, 80),
+        boardId: board.id, boardName: board.name.slice(0, 120),
+        channelId: channel.id, channelName: channel.name.slice(0, 80),
+        ...notice, text: notice.text.slice(0, 300), createdAt: Date.now(), read: false
+    }).catch(error => console.warn('[Assigned] Could not notify', id, error))));
+};
+
+/** What happened, in the reader's language; an @mention has its own words. */
+export const noticePhrase = (n: Pick<MentionNotice, 'kind' | 'open'>, language?: string): string | null => {
+    const t = say(language).boards;
+    return n.kind === 'settle' ? t.toSettle : n.kind === 'assigned' ? n.open === 'review' ? t.toReview : t.toLabel : null;
 };
 
 export const subscribeToMentions = (uid: string, callback: (notices: MentionNotice[]) => void) =>

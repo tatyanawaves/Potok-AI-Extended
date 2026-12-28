@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../services/firebase';
-import { subscribeToMentions, markMentionRead, MentionNotice } from '../services/mentionNotifications';
+import { subscribeToMentions, markMentionRead, noticePhrase, MentionNotice } from '../services/mentionNotifications';
 
 /**
  * The person's unread @mentions, wherever they are in the app. A mention
@@ -24,7 +24,7 @@ export const useMentionNotices = () => {
             for (const n of list) {
                 if (!first && !seen.has(n.id) && typeof Notification !== 'undefined'
                     && Notification.permission === 'granted' && document.visibilityState === 'hidden') {
-                    try { new Notification(`${n.fromName} · #${n.channelName}`, { body: n.text, tag: n.id }); } catch { /* not allowed outside a service worker here */ }
+                    try { new Notification(`${n.fromName} · ${n.kind ? n.boardName : `#${n.channelName}`}`, { body: [noticePhrase(n), n.text].filter(Boolean).join(': '), tag: n.id }); } catch { /* not allowed outside a service worker here */ }
                 }
                 seen.add(n.id);
             }

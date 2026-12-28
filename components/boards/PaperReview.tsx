@@ -9,6 +9,8 @@ import { PaperData, parseLibrary, skippedIn, toBibtex } from '../../services/pap
 import {
     INCLUDE, MAX_REASONS, MAX_RECORDS, MAX_RECORDS_BYTES, MAX_SOURCES, FlowWords, ScreenSet, flowOf, isScreen, mergeRecords, prismaSvg, resultOf, screenCsv
 } from '../../services/screeningCore';
+import { notifyAssigned } from '../../services/assigned';
+import type { NoticePlace } from '../../services/mentionNotifications';
 import { useConfirm } from '../Confirm';
 import { Labels, labelingWords, useLabels } from './BlindLabeling';
 
@@ -86,10 +88,10 @@ const PaperCard: React.FC<{ paper: PaperData }> = ({ paper: p }) => {
     );
 };
 
-interface Place { board: Board; settings: AISettings; papers: PaperData[]; onDirty: (dirty: boolean) => void }
+interface Place { board: Board; settings: AISettings; channel: NoticePlace['channel']; papers: PaperData[]; onDirty: (dirty: boolean) => void }
 interface Shared { t: Words; onError: (error: unknown) => void }
 
-const NewReview: React.FC<Place & Shared & { onDone: () => void }> = ({ board, settings, papers, t, onError, onDirty, onDone }) => {
+const NewReview: React.FC<Place & Shared & { onDone: () => void }> = ({ board, settings, channel, papers, t, onError, onDirty, onDone }) => {
     const people = board.members.filter(m => !isBot(m));
     const [title, setTitle] = useState('');
     const [criteria, setCriteria] = useState('');
@@ -128,10 +130,12 @@ const NewReview: React.FC<Place & Shared & { onDone: () => void }> = ({ board, s
     const make = async () => {
         setBusy(true);
         try {
-            await createLabeling(board.id!, {
+            const set = {
                 title: title.trim(), instructions: criteria.trim(), categories: [t.include, t.exclude], raters, raterNames: raters.map(nameOf),
-                screen: { stage: 1, judge, judgeName: judge && nameOf(judge), duplicates, reasons, sources: sources.map(s => ({ name: s.name.trim(), count: s.papers.length })) }
-            }, records, settings.agentName);
+                screen: { stage: 1 as const, judge, judgeName: judge && nameOf(judge), duplicates, reasons, sources: sources.map(s => ({ name: s.name.trim(), count: s.papers.length })) }
+            };
+            await createLabeling(board.id!, set, records, settings.agentName);
+            notifyAssigned(set, { board: { id: board.id!, name: board.name }, channel, name: settings.agentName });
             onDone();
         } catch (e) { onError(e); setBusy(false); }
     };
@@ -230,9 +234,10 @@ const usePapers = (boardId: string, id: string | undefined, onError: (e: unknown
     return papers;
 };
 
-const Review: React.FC<Shared & { board: Board, settings: AISettings, one: ScreenSet, two?: ScreenSet, uid: string }> = ({ board, settings, one, two, uid, t, onError }) => {
+const Review: React.FC<Shared & { board: Board, settings: AISettings, channel: NoticePlace['channel'], one: ScreenSet, two?: ScreenSet, uid: string }> = ({ board, settings, channel, one, two, uid, t, onError }) => {
     const confirm = useConfirm();
     const boardId = board.id!;
+    const place: NoticePlace = { board: { id: boardId, name: board.name }, channel, name: settings.agentName };
     const [screening, setScreening] = useState('');
     const [busy, setBusy] = useState(false);
     const labels1 = useLabels(boardId, one, onError), labels2 = useLabels(boardId, two, onError);
@@ -246,7 +251,7 @@ const Review: React.FC<Shared & { board: Board, settings: AISettings, one: Scree
     if (current) return (
         <div className="space-y-2">
             <p className="text-xs text-slate-400">{t.stage[current.screen.stage]}{current.screen.stage === 1 ? `. ${t.unsure}` : ''}</p>
-            <Labels boardId={boardId} set={current} uid={uid} t={labelingWords(settings.language)} onError={onError} show={(p: PaperData) => <PaperCard paper={p} />} />
+            <Labels boardId={boardId} set={current} uid={uid} place={place} t={labelingWords(settings.language)} onError={onError} show={(p: PaperData) => <PaperCard paper={p} />} />
         </div>
     );
 
@@ -255,7 +260,7 @@ const Review: React.FC<Shared & { board: Board, settings: AISettings, one: Scree
     const begin = async () => {
         if (!(await confirm({ message: t.beginSure, confirmLabel: t.begin(left!.length) }))) return;
         setBusy(true);
-        try { await beginFullText(boardId, one, [t.include, t.noText, ...one.screen.reasons], left!, settings.agentName); }
+        try { await beginFullText(boardId, one, [t.include, t.noText, ...one.screen.reasons], left!, settings.agentName); notifyAssigned(one, place); }
         catch (e) { onError(e); }
         finally { setBusy(false); }
     };
@@ -291,7 +296,7 @@ const Review: React.FC<Shared & { board: Board, settings: AISettings, one: Scree
     );
 };
 
-const PaperReview: React.FC<Place> = ({ board, settings, papers, onDirty }) => {
+const PaperReview: React.FC<Place> = ({ board, settings, channel, papers, onDirty }) => {
     const t: Words = TEXT[settings.language as keyof typeof TEXT] ?? TEXT.ru;
     const confirm = useConfirm();
     const boardId = board.id!;
@@ -316,12 +321,12 @@ const PaperReview: React.FC<Place> = ({ board, settings, papers, onDirty }) => {
     return (
         <div className="space-y-3">
             {error && <p role="alert" className="text-xs text-rose-300 break-words">{error}</p>}
-            {view === 'new' ? <NewReview board={board} settings={settings} papers={papers} t={t} onError={say} onDirty={onDirty} onDone={() => show('list')} />
+            {view === 'new' ? <NewReview board={board} settings={settings} channel={channel} papers={papers} t={t} onError={say} onDirty={onDirty} onDone={() => show('list')} />
                 : opened ? (
                     <>
                         <button onClick={() => show('list')} className="text-xs text-indigo-300 hover:underline">← {t.back}</button>
                         <h3 className="font-bold text-white break-words">{opened.title}</h3>
-                        <Review key={opened.id} board={board} settings={settings} one={opened} two={secondOf(opened)} uid={uid} t={t} onError={say} />
+                        <Review key={opened.id} board={board} settings={settings} channel={channel} one={opened} two={secondOf(opened)} uid={uid} t={t} onError={say} />
                     </>
                 ) : (
                     <>

@@ -129,5 +129,6 @@ describe('mentioned people', () => {
         expect(mentionedPeople(['alice', 'Helper'], members, 'b').map(m => m.id)).toEqual(['a']);
         expect(mentionedPeople(['Alice'], members, 'a')).toEqual([]);
         expect(mentionLink({ boardId: 'B', channelId: 'C', threadId: 'T' })).toBe('/boards?board=B&channel=C&thread=T');
+        expect(mentionLink({ boardId: 'B', channelId: 'C', open: 'review' })).toBe('/boards?board=B&channel=C&open=review');
     });
 });
