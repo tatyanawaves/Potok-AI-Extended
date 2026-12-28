@@ -297,6 +297,32 @@ service cloud.firestore {
           || (added.size() == 1 && added[0].type == 'human');
       }
 
+      /**
+       * Someone adding themselves through an invite link (services/invites.ts):
+       * one entry, their own, as an ordinary human member, and nothing else
+       * on the board. The link's token is written in the same batch to their
+       * private document, so it never shows on the board itself.
+       */
+      function joinsByInvite() {
+        let me = request.auth.uid;
+        let before = resource.data;
+        let after = request.resource.data;
+        let joined = after.members[before.members.size()];
+        let pass = getAfter(/databases/$(database)/documents/users/$(me)/private/boardInvite).data;
+        let invite = get(/databases/$(database)/documents/boards/$(boardId)/invites/$(pass.token)).data;
+        return !(me in before.memberIds)
+          && before.get('deleting', false) == false
+          && before.members.size() < 200
+          && after.diff(before).affectedKeys().hasOnly(['members', 'memberIds'])
+          && after.memberIds == before.memberIds.concat([me])
+          && after.members == before.members.concat([joined])
+          && joined.keys().hasOnly(['id', 'name', 'type', 'role', 'addedAt'])
+          && joined.id == me && joined.type == 'human' && joined.role == 'member'
+          && joined.name is string && joined.name.size() > 0 && joined.name.size() <= 100
+          && joined.addedAt is int
+          && invite.expiresAt > request.time.toMillis();
+      }
+
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid
                     && (hasPro() || (request.resource.data.members.size() == 1
                       && request.resource.data.members[0].id == request.auth.uid
@@ -309,9 +335,25 @@ service cloud.firestore {
                     && ((resource.data.ownerId == request.auth.uid
                           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['members'])
                               || freeRosterChange() || hasPro()))
-                        || (request.auth.uid in resource.data.memberIds && onlyStampsLastMessage()));
+                        || (request.auth.uid in resource.data.memberIds && onlyStampsLastMessage())
+                        || joinsByInvite());
 
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      // INVITES: the document id is the secret in the link. Whoever has it may
+      // read that one invite; only the owner makes, lists and withdraws them.
+      match /invites/{token} {
+        allow get: if isSignedIn();
+        allow list, delete: if isBoardOwner(boardId);
+        allow create: if isBoardOwner(boardId) && boardOpen(boardId)
+                      && token.size() >= 20
+                      && request.resource.data.keys().hasOnly(['boardName', 'invitedBy', 'createdAt', 'expiresAt'])
+                      && request.resource.data.boardName is string && request.resource.data.boardName.size() <= 200
+                      && request.resource.data.invitedBy is string && request.resource.data.invitedBy.size() <= 100
+                      && request.resource.data.expiresAt is int
+                      && request.resource.data.expiresAt <= request.time.toMillis() + 8 * 86400000;
+        allow update: if false;
+      }
 
       // NOTES: the board's long-term agent memory. Bots write them from the
       // browser of whoever invoked them, so any member may add one. They are

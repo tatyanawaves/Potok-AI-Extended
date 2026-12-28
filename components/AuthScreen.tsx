@@ -9,9 +9,11 @@ import { withHelperDefaults } from '../services/modelDefaults';
 interface AuthScreenProps {
   onAuthorize: (settings: AISettings) => void;
   initialSettings: AISettings;
+  /** Opened from an invite link to a board. */
+  invited?: boolean;
 }
 
-const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings }) => {
+const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings, invited }) => {
   const [settings, setSettings] = useState<AISettings>(initialSettings);
   const t = translations[settings.language || 'ru'];
   const [email, setEmail] = useState('');
@@ -247,7 +249,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings })
             {t.authTitle}
           </h1>
           <p className="text-slate-400 text-sm">
-            {t.authSubtitle}
+            {invited ? ((t as any).joinSignIn || 'Вас пригласили на доску. Войдите или создайте аккаунт, чтобы вступить.') : t.authSubtitle}
           </p>
         </div>
 

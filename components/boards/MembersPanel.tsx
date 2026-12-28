@@ -2,6 +2,7 @@ import React from 'react';
 import { Board, BoardMember } from '../../types';
 import { isBot } from '../../services/mentions';
 import { toolServersOf } from '../../services/runtime/turn';
+import InviteLink from './InviteLink';
 import type { SavedBot } from '../../services/botLibrary';
 
 /** The members of a board, and for its owner the ways to add bots and people. */
@@ -99,6 +100,12 @@ const MembersPanel: React.FC<MembersPanelProps> = ({ activeBoard, currentUid, sa
 
         {activeBoard.ownerId === currentUid && (
             <div className="p-3 border-t border-slate-800 space-y-2">
+                <InviteLink
+                    key={activeBoard.id}
+                    board={{ id: activeBoard.id!, name: activeBoard.name }}
+                    ownerName={activeBoard.members.find(m => m.id === currentUid)?.name || ''}
+                    t={t}
+                />
                 <button
                     onClick={() => openModal({ kind: 'createBot' })}
                     className="w-full py-2 rounded-lg bg-indigo-900/30 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono uppercase tracking-wider hover:bg-indigo-900/50 transition-colors"

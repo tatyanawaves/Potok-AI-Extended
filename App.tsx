@@ -1,4 +1,5 @@
 import { useProAccess } from './hooks/useProAccess';
+import JoinBoard from './components/JoinBoard';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { ConfirmProvider } from './components/Confirm';
 import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
@@ -1179,8 +1180,11 @@ const App: React.FC = () => {
     </div>
   );
 
+  // The address survives signing in, so an invited newcomer lands on the invite.
+  const joiningBoard = location.pathname.startsWith('/join/');
+
   if (!isAuthorized) {
-    return <LearningProvider><AuthScreen onAuthorize={handleAuthorize} initialSettings={settings} /></LearningProvider>;
+    return <LearningProvider><AuthScreen onAuthorize={handleAuthorize} initialSettings={settings} invited={joiningBoard} /></LearningProvider>;
   }
 
   // overflow-clip, not overflow-hidden: a closed panel still sits outside the
@@ -1188,7 +1192,7 @@ const App: React.FC = () => {
   // something inside it takes focus. That scrolled the whole interface sideways
   // and pushed the header off the screen.
   return (
-    <LearningProvider tourUid={feedUid} onTourSection={navigate}>
+    <LearningProvider tourUid={joiningBoard ? null : feedUid} onTourSection={navigate}>
     <ConfirmProvider language={settings.language}>
     <ForwardProvider settings={settings} followedProfiles={followedProfiles}>
     <ReviewProvider language={settings.language} contacts={followedProfiles}>
@@ -1483,6 +1487,9 @@ const App: React.FC = () => {
           {/* Own Profile */}
           <Route path="/boards" element={
             <Boards pro={pro} onProRequired={() => setShowSettings(true)} settings={settings} onViewProfile={handleViewProfile} onUpdateSettings={handleSaveSettings} />
+          } />
+          <Route path="/join/:boardId/:token" element={
+            <JoinBoard uid={feedUid} name={settings.agentName} t={t} />
           } />
           <Route path="/messages" element={
             <Messages settings={settings} onViewProfile={handleViewProfile} onFollow={handleFollow} followedProfiles={followedProfiles} />
