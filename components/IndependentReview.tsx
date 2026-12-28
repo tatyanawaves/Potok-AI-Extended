@@ -11,6 +11,8 @@ const input = 'block w-full rounded-lg border border-slate-700 bg-slate-950 px-3
 const action = 'rounded-full border border-slate-600 px-3 py-1.5 text-sm hover:border-cyan-400 disabled:opacity-40';
 type Labels = typeof reviewText.en;
 type ExportKey = 'snapshot' | 'A' | 'B' | 'resolution';
+/** Text the reviewer typed but has not saved, by review id. Memory only, own account only. */
+type Unsaved = Record<string, ReviewEvaluation>;
 type Packet = Partial<Record<ExportKey, unknown>> & { reviewId: string; recipient: 'self'; revealedAt: string };
 const ReviewContext = createContext<{
     t: Labels; available: boolean; createEnabled: boolean;
@@ -37,6 +39,7 @@ export function ReviewProvider({ language, contacts, children }: {
     const t: Labels = reviewText[language] ?? reviewText.en;
     const [uid, setUid] = useState(auth.currentUser?.uid);
     const uidRef = useRef(uid);
+    const unsaved = useRef<Unsaved>({});
     const [config, setConfig] = useState({ available: false, createEnabled: false });
     const [open, setOpen] = useState<{ snapshot?: ReviewSnapshot } | null>(null);
     useEffect(() => {
@@ -44,6 +47,7 @@ export function ReviewProvider({ language, contacts, children }: {
         return onAuthStateChanged(auth, user => {
             if (uidRef.current === user?.uid) return;
             uidRef.current = user?.uid;
+            unsaved.current = {};
             setOpen(null);
             setConfig({ available: false, createEnabled: false });
             setUid(user?.uid);
@@ -61,7 +65,7 @@ export function ReviewProvider({ language, contacts, children }: {
     return <ReviewContext.Provider value={{ t, ...config, open: snapshot => setOpen({ snapshot }) }}>
         {children}
         {uid && auth.currentUser?.uid === uid && open && config.available && <div key={uid} className="contents"><ReviewDialog t={t} contacts={contacts}
-            uid={uid} snapshot={open.snapshot} createEnabled={config.createEnabled} close={() => setOpen(null)} /></div>}
+            uid={uid} unsaved={unsaved.current} snapshot={open.snapshot} createEnabled={config.createEnabled} close={() => setOpen(null)} /></div>}
     </ReviewContext.Provider>;
 }
 
@@ -98,8 +102,8 @@ function Evaluation({ value, t }: { value: ReviewEvaluation; t: Labels }) {
     </dl>;
 }
 
-function ReviewDialog({ uid, t, contacts, snapshot, createEnabled, close }: {
-    uid: string; t: Labels; contacts: FollowedProfile[]; snapshot?: ReviewSnapshot; createEnabled: boolean; close: () => void;
+function ReviewDialog({ uid, unsaved, t, contacts, snapshot, createEnabled, close }: {
+    uid: string; unsaved: Unsaved; t: Labels; contacts: FollowedProfile[]; snapshot?: ReviewSnapshot; createEnabled: boolean; close: () => void;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [material, setMaterial] = useState<ReviewSnapshot>(() => snapshot ?? initialSnapshot());
@@ -122,6 +126,17 @@ function ReviewDialog({ uid, t, contacts, snapshot, createEnabled, close }: {
     const last = useRef<{ fingerprint: string; key: string } | null>(null);
     const running = useRef(false);
     const epoch = useRef(0);
+
+    // The card is cleared and refetched when the tab is hidden, so typed text is put back from here.
+    const showCard = (data: ReviewCard) => {
+        if (data.ownSubmission || data.revealedAt || data.archivedAt) delete unsaved[data.id];
+        setCard(data);
+        setEvaluation(unsaved[data.id] ?? data.draft ?? blank);
+    };
+    const editEvaluation = (next: ReviewEvaluation) => {
+        if (id) unsaved[id] = next;
+        setEvaluation(next);
+    };
 
     useEffect(() => { dialog.current?.showModal(); }, []);
     useEffect(() => {
@@ -152,10 +167,7 @@ function ReviewDialog({ uid, t, contacts, snapshot, createEnabled, close }: {
         const promise = mode === 'list'
             ? listReviews(controller.signal).then(rows => { if (active()) setItems(rows); })
             : getReview(id!, controller.signal).then(data => {
-                if (active()) {
-                    setCard(data);
-                    setEvaluation(data.draft ?? blank);
-                }
+                if (active()) showCard(data);
             });
         promise.catch(() => { if (active()) { setCard(undefined); setPacket(undefined); setError(t.failed); } });
         return () => controller.abort();
@@ -184,8 +196,10 @@ function ReviewDialog({ uid, t, contacts, snapshot, createEnabled, close }: {
         const revision = epoch.current;
         try {
             const data = await reviewRequest<ReviewCard>(op, target, payload, last.current.key);
+            // Keep anything typed while the save was on its way.
+            if (op === 'draft' && unsaved[data.id] === payload) delete unsaved[data.id];
             if (epoch.current === revision && !document.hidden) {
-                setId(data.id); setCard(data); setEvaluation(data.draft ?? blank);
+                setId(data.id); showCard(data);
                 setMode('detail'); setDiscussion('');
             }
             last.current = null;
@@ -312,7 +326,7 @@ function ReviewDialog({ uid, t, contacts, snapshot, createEnabled, close }: {
                     <h3 className="font-semibold">{t.draft}</h3>
                     {(['answer','condition','sources','rationale'] as const).map(key => <div key={key}><Field label={t[key]}
                         multiline={key === 'sources' || key === 'rationale'} max={6000} value={evaluation[key]}
-                        set={value => setEvaluation({ ...evaluation, [key]: value })} /></div>)}
+                        set={value => editEvaluation({ ...evaluation, [key]: value })} /></div>)}
                     <div className="flex flex-wrap gap-2">
                         <button className={action} disabled={busy} onClick={() => void change('draft', evaluation)}>{t.saveDraft}</button>
                         <button className={action} disabled={busy || !evaluation.answer.trim() || !evaluation.sources.trim() || !evaluation.rationale.trim()}
