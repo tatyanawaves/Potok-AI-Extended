@@ -6,6 +6,7 @@ import type { Board, BoardChannel, BoardMessage } from '../types';
 import { auth, db } from './firebase';
 import { fetchAttachmentUrl, removeAttachments } from './attachments';
 import { clearMessages, drain } from './boardCleanup';
+import { calculationFrom } from './calculations';
 import { labelingFrom } from './labeling';
 import { joinParts } from './screeningCore';
 import { isOpen } from './labelingCore';
@@ -37,11 +38,12 @@ export const exportBoard = async (
 ): Promise<{ blob: Blob, name: string, missing: number }> => {
     const boardId = board.id!;
     const load = (name: string) => readAll(of(boardId, name), signal);
-    const [channels, notes, knowledge, passages, analyses, tasks, schedules, papers, decisions, labelings] = await Promise.all(
-        ['channels', 'notes', 'knowledge', 'kbChunks', 'analyses', 'tasks', 'schedules', 'papers', 'decisions', 'labelings'].map(load));
+    const [channels, notes, knowledge, passages, analyses, tasks, schedules, papers, decisions, labelings, calculations, calcData] = await Promise.all(
+        ['channels', 'notes', 'knowledge', 'kbChunks', 'analyses', 'tasks', 'schedules', 'papers', 'decisions', 'labelings', 'calculations', 'calcData'].map(load));
 
     const archive: BoardArchive = { board, channels: [], notes, knowledge, passages, analyses, tasks, schedules, papers,
-        decisions: decisions.map(d => ({ ...d, at: d.at.toMillis() })), labelings: [] };
+        decisions: decisions.map(d => ({ ...d, at: d.at.toMillis() })), labelings: [],
+        calculations: calculations.map(calculationFrom), calcData };
     for (const row of labelings) {
         const set = labelingFrom(row.id, row);
         const content = await readAll(of(boardId, 'labelings', set.id, 'content'), signal);

@@ -121,6 +121,10 @@ try {
     await setDoc(knowledge, { addedBy: 'owner', title: 'file' });
     const decision = pathInBoard('decisions', 'abcdefghij_1');
     await setDoc(decision, { entry: 'abcdefghij', version: 1, decision: 'd', reason: '', hypothesis: '', method: '', withdrawn: false, source: null, by: 'owner', byName: 'o', at: serverTimestamp() });
+    const table = pathInBoard('calcData', 'abcdefghij_h');
+    await setDoc(table, { text: 'x', by: 'owner', at: serverTimestamp() });
+    const calculation = pathInBoard('calculations', 'abcdefghij_1');
+    await setDoc(calculation, { entry: 'abcdefghij', version: 1, title: 't', stated: '', formula: '1', note: '', dataId: 'h', dataName: '', result: 1, engine: 1, by: 'owner', byName: 'o', at: serverTimestamp(), checks: {} });
     const paper = pathInBoard('papers', 'one');
     await setDoc(paper, { title: 'p', authors: [], note: '', docId: '', readBy: [], addedBy: 'owner', addedByName: 'o', createdAt: 1 });
     // Still blind: the owner cannot read the other person's labels, yet has to erase them.
@@ -184,7 +188,7 @@ try {
     assert.equal(objects.size, 0);
     // After deletion normal readers lose access. Check physical absence with
     // the local emulator's administrative identity, on this fixture only.
-    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, decision, labelSet, texts, blind, chunk, ...messages]) {
+    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, decision, table, calculation, labelSet, texts, blind, chunk, ...messages]) {
         const result = await fetch(`http://${endpoint}/v1/projects/${projectId}/databases/(default)/documents/${ref.path}`,
             { headers: { Authorization: 'Bearer owner' } });
         assert.equal(result.status, 404, ref.path);

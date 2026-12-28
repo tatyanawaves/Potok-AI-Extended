@@ -285,6 +285,49 @@ describe('knowledge base', () => {
     });
 });
 
+describe('calculations', () => {
+    it('keeps versions as they are, and lets others add only their own check', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { deleteDoc, getDoc, serverTimestamp, updateDoc, writeBatch } = await import('firebase/firestore');
+        const as = (uid: string) => env.authenticatedContext(uid).firestore();
+        const entry = 'abcdefghij', at = (v: number) => `boards/b1/calculations/${entry}_${v}`, data = `boards/b1/calcData/${entry}_hash`;
+        const put = (uid: string, version: number, more: Record<string, unknown> = {}, withData = version === 1) => {
+            const db = as(uid), batch = writeBatch(db as any);
+            if (withData) batch.set(doc(db, data) as any, { text: 'x\n1', by: uid, at: serverTimestamp() });
+            batch.set(doc(db, at(version)) as any, {
+                entry, version, title: 'T', stated: '1', formula: 'mean(x)', note: '', dataId: 'hash', dataName: 'd.csv', result: 1, engine: 1,
+                by: uid, byName: 'N', at: serverTimestamp(), checks: {}, ...more
+            });
+            return batch.commit();
+        };
+        await assertFails(put('mallory', 1));
+        await assertFails(put('bob', 1, { by: 'alice' }));
+        await assertFails(put('bob', 1, { result: '1' }));
+        await assertFails(put('bob', 1, { formula: '' }));
+        await assertFails(put('bob', 1, { checks: { alice: { name: 'A', at: 1, result: 1 } } }));
+        await assertFails(put('bob', 1, {}, false));
+        await assertSucceeds(put('bob', 1));
+        await assertFails(put('alice', 1, {}, false));
+        await assertFails(put('alice', 3));
+        await assertSucceeds(put('alice', 2, { formula: 'sum(x)' }));
+
+        const check = (uid: string, who = uid, more: Record<string, unknown> = {}) =>
+            updateDoc(doc(as(uid), at(1)), { [`checks.${who}`]: { name: 'N', at: serverTimestamp(), result: 1.5 }, ...more });
+        await assertFails(check('bob'));
+        await assertFails(check('alice', 'carol'));
+        await assertFails(check('alice', 'alice', { result: 2 }));
+        await assertFails(check('mallory'));
+        await assertSucceeds(check('alice'));
+        await assertSucceeds(check('alice'));
+
+        await assertFails(getDoc(doc(as('mallory'), data)));
+        await assertFails(updateDoc(doc(as('bob'), data), { text: 'y' }));
+        await assertFails(deleteDoc(doc(as('bob'), data)));
+        await assertFails(deleteDoc(doc(as('bob'), at(1))));
+        for (const path of [data, at(1), at(2)]) await assertSucceeds(deleteDoc(doc(as('alice'), path)));
+    });
+});
+
 describe('decision log', () => {
     it('keeps every version: written once, dated by the server, erased by the owner only', async () => {
         const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');

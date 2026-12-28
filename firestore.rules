@@ -457,6 +457,50 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && isBoardOwner(boardId);
       }
+      // CALCULATIONS: a number with its formula and data (services/calculations.ts).
+      // A version never changes; others only add what they got on repeating it.
+      match /calculations/{versionId} {
+        function calc() {
+          return request.resource.data;
+        }
+        function short(field, max) {
+          return calc()[field] is string && calc()[field].size() <= max;
+        }
+        function check() {
+          return calc().checks[request.auth.uid];
+        }
+        allow read: if isBoardMember(boardId);
+        allow create: if isBoardMember(boardId) && boardOpen(boardId)
+                      && calc().keys().hasOnly(['entry', 'version', 'title', 'stated', 'formula', 'note', 'dataId', 'dataName',
+                         'result', 'engine', 'by', 'byName', 'at', 'checks'])
+                      && calc().entry is string && calc().entry.matches('^[A-Za-z0-9]{10,40}$')
+                      && calc().version is int && calc().version >= 1
+                      && versionId == calc().entry + '_' + string(calc().version)
+                      && (calc().version == 1 || exists(/databases/$(database)/documents/boards/$(boardId)/calculations/$(
+                         calc().entry + '_' + string(calc().version - 1))))
+                      && short('title', 200) && calc().title.size() > 0 && short('formula', 1000) && calc().formula.size() > 0
+                      && short('stated', 60) && short('note', 2000) && short('dataName', 120) && short('byName', 60)
+                      && calc().result is number && calc().engine is int && calc().checks == {}
+                      && (calc().dataId == '' || (short('dataId', 64)
+                         && existsAfter(/databases/$(database)/documents/boards/$(boardId)/calcData/$(calc().entry + '_' + calc().dataId))))
+                      && calc().by == request.auth.uid && calc().at == request.time;
+        allow update: if isBoardMember(boardId) && boardOpen(boardId) && resource.data.by != request.auth.uid
+                      && calc().diff(resource.data).affectedKeys().hasOnly(['checks'])
+                      && calc().checks.diff(resource.data.checks).affectedKeys().hasOnly([request.auth.uid])
+                      && check().keys().hasOnly(['name', 'at', 'result'])
+                      && check().name is string && check().name.size() <= 60
+                      && check().result is number && check().at == request.time;
+        allow delete: if isSignedIn() && isBoardOwner(boardId);
+      }
+      match /calcData/{dataId} {
+        allow read: if isBoardMember(boardId);
+        allow create: if isBoardMember(boardId) && boardOpen(boardId)
+                      && request.resource.data.keys().hasOnly(['text', 'by', 'at'])
+                      && request.resource.data.text is string && request.resource.data.text.size() <= 900000
+                      && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && isBoardOwner(boardId);
+      }
       // LABELINGS: two people label the same texts blind (services/labeling.ts).
       // Until both are in `done`, each can read only their own labels; handing
       // them in freezes them.

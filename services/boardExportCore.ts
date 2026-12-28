@@ -4,6 +4,7 @@ import type { KnowledgeChunk, KnowledgeDoc } from './knowledgeCore';
 import { toBibtex, type Paper } from './papersCore';
 import { FIELDS, byEntry, type DecisionVersion } from './decisionsCore';
 import { toCsv, type Labeling } from './labelingCore';
+import { byEntry as byCalculation, type CalcVersion } from './calcCore';
 import { isScreen, screenCsv } from './screeningCore';
 import type { MemoryNote } from './memoryCore';
 
@@ -20,6 +21,9 @@ export interface BoardArchive {
     decisions: DecisionVersion[];
     /** `labels` by who made them, and `final`; empty while the labelling is blind. */
     labelings: { set: Labeling, items: any[], labels: Record<string, any> }[];
+    calculations: CalcVersion[];
+    /** Tables the calculations use; `id` is `{entry}_{dataId}`. */
+    calcData: { id: string, text: string }[];
     tasks: Record<string, unknown>[];
     schedules: Record<string, unknown>[];
 }
@@ -85,6 +89,22 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         else out[unique('labelings/', `${safeName(set.title)}.csv`)] = `\ufeff${toCsv(set, items, first, second, labels.final ?? {})}`;
     }
     out['data/labelings.json'] = json(a.labelings);
+    const tables = new Map<string, string>();
+    for (const [last, ...earlier] of byCalculation(a.calculations)) {
+        for (const v of [last, ...earlier].reverse()) {
+            const id = `${v.entry}_${v.dataId}`, text = a.calcData.find(d => d.id === id)?.text;
+            if (text === undefined || tables.has(id)) continue;
+            tables.set(id, unique('calculations/', `${safeName(v.title)} - v${v.version}.csv`));
+            out[tables.get(id)!] = `\ufeff${text}`;
+        }
+    }
+    if (a.calculations.length) out['calculations.md'] = [`# ${a.board.name}`, ...byCalculation(a.calculations).map(versions => versions.map((v, i) => [
+        `${i ? '###' : '##'} ${v.title}`, `v${v.version} · ${when(v.at)} · ${v.byName}`, `\`${v.formula}\` = ${v.result}`,
+        ...(v.stated ? [`stated: ${v.stated}`] : []),
+        ...(v.dataId ? [`data: ${tables.get(`${v.entry}_${v.dataId}`) ?? 'missing'} (SHA-256 ${v.dataId})`] : []),
+        ...Object.values(v.checks).map(c => `- repeated by ${c.name}, ${when(c.at)}: ${c.result}`), ...(v.note ? [v.note] : [])
+    ].join('\n\n')).join('\n\n'))].join('\n\n') + '\n';
+    out['data/calculations.json'] = json(a.calculations);
     if (a.papers.length) out['papers.bib'] = toBibtex(a.papers);
     out['data/papers.json'] = json(a.papers);
     out['data/board.json'] = json(a.board);

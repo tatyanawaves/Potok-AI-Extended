@@ -105,6 +105,8 @@ export async function purgeBoardData(
         await drain(collection(board, 'invites'));
         await drain(collection(board, 'decisions'));
         await drain(collection(board, 'papers'));
+        await drain(collection(board, 'calcData'));
+        await drain(collection(board, 'calculations'));
         for (const set of (await getDocsFromServer(collection(board, 'labelings'))).docs) await eraseLabeling(db, boardId, set.id, set.data().raters);
         await drain(collection(board, 'analyses'));
         await drain(collection(board, 'kbChunks'));
