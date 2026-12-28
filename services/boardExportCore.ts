@@ -6,6 +6,7 @@ import { FIELDS, byEntry, type DecisionVersion } from './decisionsCore';
 import { toCsv, type Labeling } from './labelingCore';
 import { byEntry as byCalculation, tableOf, type CalcVersion } from './calcCore';
 import { chartFrom, chartSvg } from './chartCore';
+import { portableDiagrams } from './diagramCore';
 import { INCLUDE, isScreen, resultOf, screenCsv } from './screeningCore';
 import { extractionCsv } from './extractionCore';
 import type { Extraction } from './extraction';
@@ -63,7 +64,7 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         const name = safeName(channel.name);
         out[unique('channels/', `${name}.md`)] = [`# ${channel.name}`, ...messages.map(m => [
             `**${m.authorName}** · ${when(m.timestamp)}${m.threadId ? ' · ↳' : ''}`,
-            m.content,
+            portableDiagrams(m.content),
             ...(m.papers ?? []).map(p => `- ${p.title}${p.doi ? ` (https://doi.org/${p.doi})` : ''}`),
             ...(m.attachments ?? []).map(f => `📎 ${f.name}${files.has(f.key) ? ` → ${files.get(f.key)}` : ''}`)
         ].join('\n'))].join('\n\n') + '\n';
@@ -82,7 +83,7 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
     if (a.notes.length) out['notes.md'] = `# ${a.board.name}\n\n${a.notes.map(n => `- ${n.text} (${n.author}, ${when(n.createdAt)})`).join('\n')}\n`;
     if (a.decisions.length) out['decisions.md'] = [`# ${a.board.name}`, ...byEntry(a.decisions).map(versions => versions.map((v, i) => [
         `${i ? '###' : '##'} v${v.version} · ${when(v.at)} · ${v.byName}${v.withdrawn ? ' · withdrawn' : ''}`,
-        ...FIELDS.filter(f => v[f]).map(f => `**${f}:** ${v[f]}`)
+        ...FIELDS.filter(f => v[f]).map(f => `**${f}:** ${portableDiagrams(v[f])}`)
     ].join('\n\n')).join('\n\n'))].join('\n\n') + '\n';
     out['data/decisions.json'] = json(a.decisions);
     for (const { set, items, labels, extraction } of a.labelings) {

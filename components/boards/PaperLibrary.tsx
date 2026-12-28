@@ -92,7 +92,7 @@ const PaperRow: React.FC<{ paper: Paper, board: Board, language?: string, docume
                             className="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm text-slate-200" />
                     </label>
                         <FormulaButton fieldId={`paper-note-${paper.id}`} value={draft ?? paper.note} onChange={setDraft} maxLength={MAX_NOTE} language={language} /></div>
-                    {parseRichText(draft ?? paper.note).some(s => s.kind === 'math') && <div className="whitespace-pre-wrap break-words text-slate-200"><RichText text={draft ?? paper.note} /></div>}
+                    {parseRichText(draft ?? paper.note).some(s => s.kind === 'math' || s.kind === 'diagram') && <div className="whitespace-pre-wrap break-words text-slate-200"><RichText text={draft ?? paper.note} /></div>}
                     {draft !== null && draft !== paper.note && (
                         <button onClick={async () => { if (await act(() => savePaper(board.id!, paper.id, { note: draft.trim() }), t.saved)) setDraft(null); }}
                             className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-500">{t.save}</button>

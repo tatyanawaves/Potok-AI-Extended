@@ -1,6 +1,7 @@
 import React from 'react';
 import { CITATION } from '../services/knowledgeCore';
 import { MathText } from './MathText';
+import { Diagram } from './Diagram';
 import { MATH, mathOf } from '../services/mathText';
 
 export type Segment =
@@ -9,6 +10,8 @@ export type Segment =
     | { kind: 'bold'; text: string }
     /** LaTeX; `display` stands on a line of its own, `source` is as it was typed. */
     | { kind: 'math'; text: string; display: boolean; source: string }
+    /** A diagram as text, in Mermaid or the simple notation. */
+    | { kind: 'diagram'; text: string; lang: string }
     | { kind: 'block'; text: string; lang: string };
 
 const FENCE = /```([\w+-]*)[^\S\n]*\n?([\s\S]*?)(?:\n?```|$)/g;
@@ -37,7 +40,10 @@ export const parseRichText = (text: string): Segment[] => {
     for (const m of text.matchAll(FENCE)) {
         if (m.index! > last) out.push(...inline(text.slice(last, m.index).replace(/\n$/, '')));
         const body = m[2].replace(/\n$/, '');
-        out.push(m[1] === 'math' ? { kind: 'math', text: body, display: true, source: body } : { kind: 'block', lang: m[1], text: body });
+        out.push(m[1] === 'math' ? { kind: 'math', text: body, display: true, source: body }
+            // One still being written stays text until its end arrives.
+            : (m[1] === 'mermaid' || m[1] === 'diagram') && body.trim() && m[0].length > 6 && m[0].endsWith('```') ? { kind: 'diagram', lang: m[1], text: body }
+                : { kind: 'block', lang: m[1], text: body });
         last = m.index! + m[0].length;
         if (text[last] === '\n') last++;
     }
@@ -79,6 +85,7 @@ export const RichText: React.FC<{ text: string } & Citing> = ({ text, onCite, mi
             if (s.kind === 'block') return (
                 <pre key={i} className="my-1.5 rounded-md bg-black/60 border border-slate-800 px-3 py-2 text-xs font-mono text-slate-200 whitespace-pre-wrap break-words overflow-x-auto">{s.text}</pre>
             );
+            if (s.kind === 'diagram') return <Diagram key={i} text={s.text} lang={s.lang} />;
             if (s.kind === 'math') return <MathText key={i} tex={s.text} display={s.display} source={s.source} />;
             if (s.kind === 'code') return <code key={i} className="rounded bg-slate-800/80 px-1 py-px text-[0.9em] font-mono text-cyan-200">{s.text}</code>;
             if (s.kind === 'bold') return <strong key={i} className="font-semibold text-slate-100">{s.text}</strong>;

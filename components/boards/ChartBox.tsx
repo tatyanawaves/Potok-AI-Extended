@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CalcError, Table, summaryOf } from '../../services/calcCore';
 import { CHART_KINDS, Chart, ChartError, ChartKind, MAX_LABEL, chartSvg, chartWords, needs } from '../../services/chartCore';
+import { pngOf, take } from '../../services/pictureFile';
 
 /** A chart of a calculation's table: choosing its columns, seeing it, taking it away as a file. */
 
@@ -30,26 +31,6 @@ export const drawChart = (chart: Chart, table: Table, language: string | undefin
     try { return { svg: chartSvg(chart, table, language), narrow: chartSvg(chart, table, language, true) }; } catch (e) {
         return { problem: e instanceof ChartError ? chartWords(language).problems[e.problem] : e instanceof CalcError ? explain(e) : wordsOf(language).failed };
     }
-};
-
-const take = (blob: Blob, name: string) => {
-    const url = URL.createObjectURL(blob);
-    const link = Object.assign(document.createElement('a'), { href: url, download: name });
-    document.body.appendChild(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-};
-
-/** Three times the size on screen: about 300 dots an inch at a column's width. */
-const pngOf = async (svg: string): Promise<Blob> => {
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    try {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        const canvas = Object.assign(document.createElement('canvas'), { width: image.width * 3, height: image.height * 3 });
-        canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-        return await new Promise((done, fail) => canvas.toBlob(b => b ? done(b) : fail(new Error('png')), 'image/png'));
-    } finally { URL.revokeObjectURL(url); }
 };
 
 export const ChartPicture: React.FC<{ drawn: Drawn, name: string, language?: string }> = ({ drawn, name, language }) => {

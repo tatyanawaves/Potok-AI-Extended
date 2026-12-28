@@ -236,6 +236,23 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
             'A formula in text calculates nothing. “Calculations” is for that.'
         ]
     },
+    'diagrams': {
+        title: 'Diagrams from text',
+        summary: 'A flowchart, a study design, a plan by dates: you write lines, the service draws the diagram.',
+        steps: [
+            'Press ƒx beside a field and choose “Diagram”. On a computer there is a separate button next to ƒx.',
+            'Take a ready-made diagram and change the words, or write your own. One line for each arrow: Collect data -> Check: a week later.',
+            'Steps with the same name become one. A question mark at the end of a step makes it a decision.',
+            'Press “Insert” and send the message. Under the diagram there are “Enlarge”, SVG and PNG for a paper, and “Text”.',
+            'To correct a diagram before sending, put the cursor inside its text and press ƒx again.'
+        ],
+        notes: [
+            'Mermaid notation works too: sequences, plans by dates, concept maps and other kinds. You can ask a bot to “draw a diagram in Mermaid”.',
+            'Check a diagram made by a bot against the source: it may leave out or invent a step.',
+            'If a diagram has a mistake, you see its text and the number of the line. The simple notation holds up to 60 steps and 150 arrows.',
+            'Drawings with exact dimensions cannot be made this way: attach them as a file.'
+        ]
+    },
     'calculations': {
         title: 'Repeatable calculations',
         summary: 'A number from the paper is kept with its data and formula, and another person can calculate it again.',
