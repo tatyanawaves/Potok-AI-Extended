@@ -30,6 +30,7 @@ import { handleScheduleSave, handleScheduleDelete, runDueSchedules } from './sch
 import { handleSchedulePost, handleUnschedulePost, runDueScheduledPosts } from './scheduledPosts';
 import { botKey } from './botKey';
 import { handleNeonFeed, type NeonFeedEnv } from './neonFeed';
+import { handleIndependentReview, type ReviewEnv } from './independentReview';
 import {
     MAX_FILE_BYTES, keyFor, boardKeyFor, feedKeyFor, feedOwnerOfKey, putFile,
     mayAccessConversation, conversationOfKey, boardOfKey, isBoardMember
@@ -63,7 +64,7 @@ interface AttachmentBucket {
     delete(key: string): Promise<void>;
 }
 
-export interface Env extends TaskEnv, ReplyEnv, OAuthEnv, NeonFeedEnv {
+export interface Env extends TaskEnv, ReplyEnv, OAuthEnv, NeonFeedEnv, ReviewEnv {
     /** Cloudflare Browser Rendering, for the cloud browser tool. */
     BROWSER?: unknown;
     FIREBASE_PROJECT_ID: string;
@@ -719,6 +720,9 @@ const worker = {
         }
 
         try {
+            if (url.pathname === '/review') {
+                return await handleIndependentReview(request, env, uid, idToken, cors);
+            }
             if (url.pathname === '/feed') {
                 return await handleNeonFeed(request, env, uid, (body, status) => json(body, status, cors));
             }

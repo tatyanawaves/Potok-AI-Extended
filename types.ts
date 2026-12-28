@@ -5,6 +5,45 @@
 export type AIProvider = 'openrouter';
 export type Language = 'ru' | 'en' | 'kk';
 
+export type ReviewRole = 'organizer' | 'A' | 'B';
+export type ReviewOperation = 'config' | 'list' | 'get' | 'export' | 'create' | 'accept' | 'draft' |
+    'submit' | 'reveal' | 'discuss' | 'propose' | 'approve' | 'revoke' | 'archive';
+export interface ReviewConfig { available: boolean; createEnabled: boolean }
+export interface ReviewSnapshot {
+    text: string;
+    version: string;
+    instruction: string;
+    sources: string;
+    categories: string[];
+    kind: 'excerpt' | 'calculation' | 'document' | 'result';
+}
+export interface ReviewEvaluation { answer: string; condition: string; sources: string; rationale: string }
+export interface ReviewListItem {
+    id: string;
+    role: ReviewRole;
+    accepted_at: string | null;
+    created_at: string;
+    archived_at: string | null;
+    revealed_at: string | null;
+}
+export interface ReviewCard {
+    id: string;
+    role: ReviewRole;
+    organizer: string;
+    invited?: boolean;
+    createdAt: string;
+    archivedAt: string | null;
+    snapshot?: ReviewSnapshot;
+    revealedAt?: string | null;
+    members?: Array<{ uid: string; role: ReviewRole; accepted: boolean; revoked: boolean; submitted: boolean }>;
+    draft?: ReviewEvaluation | null;
+    ownSubmission?: ReviewEvaluation | null;
+    submissions?: Array<{ role: ReviewRole; evaluation: ReviewEvaluation; at: string }> | null;
+    proposal?: Pick<ReviewEvaluation, 'answer' | 'rationale'> | null;
+    approvals?: Array<{ role: ReviewRole; approved: boolean; at: string }>;
+    events?: Array<{ id: number; uid: string; kind: string; at: string; details: { text?: string } }>;
+}
+
 export interface AgentProfile {
   uid: string;
   agentName: string;

@@ -5,6 +5,7 @@ import { FollowedProfile } from '../services/social';
 import { uploadAttachment, deleteAttachments, attachmentsAvailable, formatSize, MAX_FILE_BYTES } from '../services/attachments';
 import { AttachmentView, ImageLightbox } from './Attachments';
 import { ForwardButton, ForwardedLabel } from './Forward';
+import { ReviewAction } from './IndependentReview';
 import { MessageAttachment } from '../types';
 import { translations } from '../translations';
 import { RichText, plainText } from './RichText';
@@ -453,6 +454,9 @@ const Messages: React.FC<MessagesProps> = ({ settings, onViewProfile, onFollow, 
                                                     <span className="text-[9px] font-mono text-slate-600">
                                                         {t.edited || 'изменено'}
                                                     </span>
+                                                )}
+                                                {!isDeleted && !isEditing && message.authorId === currentUid && !message.forwardedFrom && (
+                                                    <ReviewAction text={message.content} at={message.editedAt ?? message.timestamp} />
                                                 )}
                                                 {!isDeleted && !isEditing && (
                                                     <ForwardButton
