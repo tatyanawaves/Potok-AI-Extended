@@ -13,7 +13,7 @@ const archive = (): BoardArchive => ({
     knowledge: [{ id: 'd', title: 'Статья' } as any],
     passages: [{ docId: 'd', index: 2, page: 5, text: 'второй' }, { docId: 'd', index: 1, page: 4, text: 'первый' }] as any,
     analyses: [{ title: 'Статья', summary: 'о чём', model: 'm', createdAt: 1, findings: [{ kind: 'result', text: 'вывод', refs: [2], quote: 'второй', page: 5 }] } as any],
-    tasks: [], schedules: []
+    papers: [{ title: 'Deep learning', authors: ['LeCun, Yann'], year: 2015 } as any], tasks: [], schedules: []
 });
 
 describe('board archive', () => {
@@ -25,6 +25,7 @@ describe('board archive', () => {
         expect(files['knowledge/Статья.md']).toMatch(/§1, p\. 4\nпервый[^]*§2, p\. 5\nвторой/);
         expect(files['analyses/Статья.md']).toContain('«второй», p. 5');
         expect(JSON.parse(files['data/about.json'])).toMatchObject({ messages: 1, files: 1, filesNotIncluded: ['y.pdf'] });
+        expect(files['papers.bib']).toContain('@article{LeCun2015');
         expect(Object.values(files).join()).not.toMatch(/SECRET|VECTOR/);
     });
 

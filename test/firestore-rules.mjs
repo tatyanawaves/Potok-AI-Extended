@@ -119,6 +119,8 @@ try {
     await setDoc(draft, { postedBy: 'owner', text: 'writing' });
     const knowledge = pathInBoard('knowledge', 'file');
     await setDoc(knowledge, { addedBy: 'owner', title: 'file' });
+    const paper = pathInBoard('papers', 'one');
+    await setDoc(paper, { title: 'p', authors: [], note: '', docId: '', readBy: [], addedBy: 'owner', addedByName: 'o', createdAt: 1 });
     const analysis = pathInBoard('analyses', 'file');
     await setDoc(analysis, { docId: 'file', title: 'file', summary: 's', findings: [], createdBy: 'owner' });
     const chunk = pathInBoard('kbChunks', 'chunk');
@@ -169,7 +171,7 @@ try {
     assert.equal(objects.size, 0);
     // After deletion normal readers lose access. Check physical absence with
     // the local emulator's administrative identity, on this fixture only.
-    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, chunk, ...messages]) {
+    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, chunk, ...messages]) {
         const result = await fetch(`http://${endpoint}/v1/projects/${projectId}/databases/(default)/documents/${ref.path}`,
             { headers: { Authorization: 'Bearer owner' } });
         assert.equal(result.status, 404, ref.path);

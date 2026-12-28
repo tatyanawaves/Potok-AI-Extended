@@ -428,6 +428,31 @@ service cloud.firestore {
         allow delete: if isSignedIn()
                       && (resource.data.addedBy == request.auth.uid || isBoardOwner(boardId));
       }
+      // PAPERS: the board's library (services/papers.ts). Any member adds,
+      // edits the shared note and marks a paper as read, for themselves only.
+      match /papers/{paperId} {
+        function noteFits() {
+          return request.resource.data.note is string && request.resource.data.note.size() <= 4000
+            && request.resource.data.docId is string && request.resource.data.docId.size() <= 100;
+        }
+        allow read: if isBoardMember(boardId);
+        allow create: if isBoardMember(boardId) && boardOpen(boardId) && noteFits()
+                      && request.resource.data.keys().hasOnly(['title', 'authors', 'year', 'venue', 'doi', 'url', 'abstract',
+                         'note', 'readBy', 'docId', 'addedBy', 'addedByName', 'createdAt'])
+                      && request.resource.data.addedBy == request.auth.uid
+                      && request.resource.data.readBy == []
+                      && request.resource.data.title is string
+                      && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 500
+                      && request.resource.data.authors is list && request.resource.data.authors.size() <= 50
+                      && request.resource.data.get('abstract', '').size() <= 5000
+                      && request.resource.data.get('url', 'https://').matches('^https?://.*');
+        allow update: if isBoardMember(boardId) && boardOpen(boardId) && noteFits()
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['note', 'docId', 'readBy'])
+                      && request.resource.data.readBy.removeAll(resource.data.readBy).hasOnly([request.auth.uid])
+                      && resource.data.readBy.removeAll(request.resource.data.readBy).hasOnly([request.auth.uid]);
+        allow delete: if isSignedIn()
+                      && (resource.data.addedBy == request.auth.uid || isBoardOwner(boardId));
+      }
       // ANALYSES: an AI reading of one of those documents, for the board only.
       // It goes with its document, so whoever may remove that may remove it.
       match /analyses/{docId} {

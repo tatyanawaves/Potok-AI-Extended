@@ -95,6 +95,7 @@ export async function purgeBoardData(
     // The knowledge base belongs to the whole board, not to one channel.
     if (!channelId) {
         await drain(collection(board, 'invites'));
+        await drain(collection(board, 'papers'));
         await drain(collection(board, 'analyses'));
         await drain(collection(board, 'kbChunks'));
         await drain(collection(board, 'knowledge'));

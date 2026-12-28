@@ -34,10 +34,10 @@ export const exportBoard = async (
 ): Promise<{ blob: Blob, name: string, missing: number }> => {
     const boardId = board.id!;
     const load = (name: string) => readAll(of(boardId, name), signal);
-    const [channels, notes, knowledge, passages, analyses, tasks, schedules] = await Promise.all(
-        ['channels', 'notes', 'knowledge', 'kbChunks', 'analyses', 'tasks', 'schedules'].map(load));
+    const [channels, notes, knowledge, passages, analyses, tasks, schedules, papers] = await Promise.all(
+        ['channels', 'notes', 'knowledge', 'kbChunks', 'analyses', 'tasks', 'schedules', 'papers'].map(load));
 
-    const archive: BoardArchive = { board, channels: [], notes, knowledge, passages, analyses, tasks, schedules };
+    const archive: BoardArchive = { board, channels: [], notes, knowledge, passages, analyses, tasks, schedules, papers };
     for (const channel of channels as BoardChannel[]) {
         onProgress(`#${channel.name}`);
         const messages = await readAll(of(boardId, 'channels', channel.id!, 'messages'), signal) as BoardMessage[];

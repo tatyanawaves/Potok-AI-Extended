@@ -285,6 +285,35 @@ describe('knowledge base', () => {
     });
 });
 
+describe('papers', () => {
+    const as = (uid: string) => env.authenticatedContext(uid).firestore();
+    const paper = (addedBy: string, extra: Record<string, unknown> = {}) => ({
+        title: 'Статья', authors: ['Иванова, А.'], note: '', docId: '', readBy: [], addedBy, addedByName: 'X', createdAt: 1, ...extra
+    });
+    const at = 'boards/b1/papers/p1';
+
+    it('belong to the board; a member marks only their own reading', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { getDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove } = await import('firebase/firestore');
+        await assertFails(setDoc(doc(as('stranger'), at), paper('stranger')));
+        await assertFails(setDoc(doc(as('bob'), at), paper('alice')));
+        await assertFails(setDoc(doc(as('bob'), at), paper('bob', { readBy: ['alice'] })));
+        await assertFails(setDoc(doc(as('bob'), at), paper('bob', { url: 'javascript:alert(1)' })));
+        await assertSucceeds(setDoc(doc(as('alice'), at), paper('alice', { url: 'https://example.org/' })));
+        await assertFails(getDoc(doc(as('stranger'), at)));
+        await assertSucceeds(updateDoc(doc(as('bob'), at), { readBy: arrayUnion('bob') }));
+        await assertFails(updateDoc(doc(as('bob'), at), { readBy: arrayUnion('alice') }));
+        await assertSucceeds(updateDoc(doc(as('alice'), at), { readBy: arrayUnion('alice') }));
+        await assertFails(updateDoc(doc(as('bob'), at), { readBy: arrayRemove('alice') }));
+        await assertSucceeds(updateDoc(doc(as('bob'), at), { readBy: arrayRemove('bob') }));
+        await assertSucceeds(updateDoc(doc(as('bob'), at), { note: 'общая' }));
+        await assertFails(updateDoc(doc(as('bob'), at), { note: 'x'.repeat(4001) }));
+        await assertFails(updateDoc(doc(as('bob'), at), { title: 'Другая' }));
+        await assertFails(deleteDoc(doc(as('bob'), at)));
+        await assertSucceeds(deleteDoc(doc(as('alice'), at)));
+    });
+});
+
 describe('document analyses', () => {
     const as = (uid: string) => env.authenticatedContext(uid).firestore();
     const analysis = (createdBy: string, extra: Record<string, unknown> = {}) => ({

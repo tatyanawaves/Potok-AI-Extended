@@ -40,6 +40,7 @@ import ComputerPanel from './ComputerPanel';
 import ModelPicker from './ModelPicker';
 import MessageItem from './boards/MessageItem';
 import MembersPanel from './boards/MembersPanel';
+import PaperLibrary from './boards/PaperLibrary';
 import ToolApprovalDialog from './boards/ToolApprovalDialog';
 import ThreadPanel from './boards/ThreadPanel';
 import SchedulesPanel from './boards/SchedulesPanel';
@@ -110,6 +111,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     // One side panel at a time: side by side they covered each other and the input.
     const [sidePanel, setSidePanel] = useState<'members' | 'memory' | 'computer' | 'thread' | 'schedules' | null>(null);
     // The thread open in the side panel (its root message's id), and its reply box.
+    const [showPapers, setShowPapers] = useState(false);
     const [openThreadId, setOpenThreadId] = useState<string | null>(null);
     const [threadDraft, setThreadDraft] = useState('');
     const openThread = (id: string) => { setOpenThreadId(id); setSidePanel('thread'); };
@@ -1208,6 +1210,14 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     </button>
                                 )}
                                 {activeChannelId && <Hint id="meeting" />}
+
+                                <button
+                                    onClick={() => setShowPapers(true)}
+                                    className="px-3 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-wider border transition-all border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                                >
+                                    {t.papers || 'Статьи'}
+                                </button>
+                                {showPapers && <PaperLibrary key={activeBoard.id} board={activeBoard} language={settings.language} userName={settings.agentName} onClose={() => setShowPapers(false)} />}
 
                                 <button
                                     onClick={() => togglePanel('members')}

@@ -10,7 +10,7 @@ const TEXT = {
     en: {
         heading: 'Board data', close: 'Close', where: 'Where it is kept',
         places: 'Messages, notes, documents and analyses are in Google Firestore, attached files in Cloudflare R2. Board members can see them, and whoever runs the service has technical access: there is no end-to-end encryption. What a bot works with also goes to the AI provider of the person who called it.',
-        take: 'Download', takeHint: 'One ZIP: messages, notes, documents as passages, analyses, tasks and schedules, as readable text and as JSON. Bot connection addresses are left out. The archive is not encrypted.',
+        take: 'Download', takeHint: 'One ZIP: messages, notes, documents as passages, analyses, papers, tasks and schedules, as readable text and as JSON. Bot connection addresses are left out. The archive is not encrypted.',
         files: 'With attached files (up to 200 MB)', download: 'Download archive', stop: 'Stop', collecting: 'Collecting', saved: 'The archive is ready.',
         missing: (n: number) => `Files not included: ${n}. They are listed in data/about.json.`,
         erase: 'Erase', eraseHint: 'Nothing is erased by itself: data stays until you erase it. It cannot be restored, and it does not remove archives already downloaded or what AI providers have kept.',
@@ -22,7 +22,7 @@ const TEXT = {
     ru: {
         heading: 'Данные доски', close: 'Закрыть', where: 'Где они хранятся',
         places: 'Сообщения, заметки, документы и разборы лежат в Google Firestore, вложенные файлы — в Cloudflare R2. Их видят участники доски, а у того, кто обслуживает сервис, есть технический доступ: сквозного шифрования нет. То, с чем работает бот, уходит и ИИ-провайдеру того, кто его вызвал.',
-        take: 'Забрать', takeHint: 'Один ZIP: сообщения, заметки, документы по фрагментам, разборы, задачи и расписания, в виде обычного текста и JSON. Адреса подключений ботов в архив не попадают. Архив не зашифрован.',
+        take: 'Забрать', takeHint: 'Один ZIP: сообщения, заметки, документы по фрагментам, разборы, статьи, задачи и расписания, в виде обычного текста и JSON. Адреса подключений ботов в архив не попадают. Архив не зашифрован.',
         files: 'Вместе с вложенными файлами (до 200 МБ)', download: 'Скачать архив', stop: 'Остановить', collecting: 'Собираю', saved: 'Архив готов.',
         missing: (n: number) => `Не вошло файлов: ${n}. Их список — в data/about.json.`,
         erase: 'Стереть', eraseHint: 'Само ничего не стирается: данные хранятся, пока вы их не удалите. Вернуть стёртое нельзя. Уже скачанные архивы и то, что сохранили ИИ-провайдеры, останется.',
@@ -34,7 +34,7 @@ const TEXT = {
     kk: {
         heading: 'Тақта деректері', close: 'Жабу', where: 'Қайда сақталады',
         places: 'Хабарламалар, жазбалар, құжаттар мен талдаулар Google Firestore-да, тіркелген файлдар Cloudflare R2-де сақталады. Оларды тақта қатысушылары көреді, ал сервисті жүргізетін адамның техникалық қолжетімділігі бар: өтпелі шифрлау жоқ. Бот жұмыс істейтін мәтін оны шақырған адамның AI провайдеріне де жіберіледі.',
-        take: 'Жүктеп алу', takeHint: 'Бір ZIP: хабарламалар, жазбалар, үзінділерге бөлінген құжаттар, талдаулар, тапсырмалар мен кестелер, қарапайым мәтін және JSON түрінде. Боттардың қосылу мекенжайлары кірмейді. Мұрағат шифрланбаған.',
+        take: 'Жүктеп алу', takeHint: 'Бір ZIP: хабарламалар, жазбалар, үзінділерге бөлінген құжаттар, талдаулар, мақалалар, тапсырмалар мен кестелер, қарапайым мәтін және JSON түрінде. Боттардың қосылу мекенжайлары кірмейді. Мұрағат шифрланбаған.',
         files: 'Тіркелген файлдармен бірге (200 МБ дейін)', download: 'Мұрағатты жүктеу', stop: 'Тоқтату', collecting: 'Жинап жатырмын', saved: 'Мұрағат дайын.',
         missing: (n: number) => `Кірмеген файлдар: ${n}. Тізімі data/about.json ішінде.`,
         erase: 'Өшіру', eraseHint: 'Ештеңе өздігінен өшпейді: деректер сіз өшіргенше сақталады. Өшірілгенді қайтару мүмкін емес. Жүктеп алынған мұрағаттар мен AI провайдерлері сақтағандар қалады.',

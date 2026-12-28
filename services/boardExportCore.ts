@@ -1,6 +1,7 @@
 import type { Board, BoardChannel, BoardMessage } from '../types';
 import type { DocumentAnalysis } from './documentAnalysisCore';
 import type { KnowledgeChunk, KnowledgeDoc } from './knowledgeCore';
+import { toBibtex, type Paper } from './papersCore';
 import type { MemoryNote } from './memoryCore';
 
 /** What a board's archive holds and how it reads. Pure; ./boardData collects and zips it. */
@@ -12,6 +13,7 @@ export interface BoardArchive {
     knowledge: KnowledgeDoc[];
     passages: KnowledgeChunk[];
     analyses: DocumentAnalysis[];
+    papers: Paper[];
     tasks: Record<string, unknown>[];
     schedules: Record<string, unknown>[];
 }
@@ -64,6 +66,8 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         `AI: ${x.model}, ${when(x.createdAt)}`].join('\n\n') + '\n';
     }
     if (a.notes.length) out['notes.md'] = `# ${a.board.name}\n\n${a.notes.map(n => `- ${n.text} (${n.author}, ${when(n.createdAt)})`).join('\n')}\n`;
+    if (a.papers.length) out['papers.bib'] = toBibtex(a.papers);
+    out['data/papers.json'] = json(a.papers);
     out['data/board.json'] = json(a.board);
     out['data/notes.json'] = json(a.notes);
     out['data/knowledge.json'] = json({ documents: a.knowledge, passages: a.passages });
