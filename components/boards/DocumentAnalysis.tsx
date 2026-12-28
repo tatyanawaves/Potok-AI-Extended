@@ -1,3 +1,4 @@
+import { Hint } from '../Learning';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AISettings } from '../../types';
@@ -98,7 +99,7 @@ const DocumentAnalysis: React.FC<Props> = ({ boardId, source, isOwner, pro, onPr
             <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col text-sm">
                 <div className="p-4 border-b border-slate-800 flex items-start gap-3">
                     <div className="flex-1 min-w-0">
-                        <h3 className="text-base font-bold text-white break-words">{t.heading}: {source.title}</h3>
+                        <h3 className="text-base font-bold text-white break-words">{t.heading}: {source.title} <Hint id="private-analysis" /></h3>
                         <p className="text-xs text-slate-400 mt-1">🔒 {t.members}</p>
                     </div>
                     <button onClick={onClose} className="text-slate-400 hover:text-white" aria-label={t.close}>✕</button>

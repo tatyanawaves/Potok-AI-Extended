@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { GUIDES, guidesFor } from '../services/guides';
 import { GUIDES_EN } from '../services/guidesEn';
+import { calculate, tableOf } from '../services/calcCore';
 import { GUIDES_KK } from '../services/guidesKk';
 
 const root = path.resolve(__dirname, '..');
@@ -53,6 +54,14 @@ describe('learning guides', () => {
                 .filter(text => [ru.summary, ...ru.steps, ...(ru.notes || [])].includes(text));
             expect(same, guide.id).toEqual([]);
             for (const text of [guide.summary, ...guide.steps, ...(guide.notes || [])]) expect(text, guide.id).toMatch(/[әғқңөұүһі]/i);
+        }
+    });
+
+    it('shows a formula that works, in every language', () => {
+        for (const language of ['ru', 'en', 'kk']) {
+            const step = guidesFor(language).find(g => g.id === 'calculations')!.steps[1];
+            const [formula, value, group] = step.match(/mean\(\[(.+?)\], (\S+) = "A"\)/)!;
+            expect(calculate(formula, tableOf(`${value},${group}\n2,A\n4,A\n9,B`)).value, language).toBe(3);
         }
     });
 });

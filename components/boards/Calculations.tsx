@@ -9,6 +9,7 @@ import {
     agrees, byEntry, calculate, sameResult, summaryOf, tableOf
 } from '../../services/calcCore';
 import { deleteCalculation, loadCalcData, recordCheck, saveCalculation, subscribeToCalculations } from '../../services/calculations';
+import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
 import { dateText } from '../../services/dateText';
 
@@ -297,7 +298,7 @@ const Calculations: React.FC<{ board: Board, settings: AISettings, onClose: () =
             <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col text-sm text-slate-300">
                 <div className="p-4 border-b border-slate-800 space-y-2">
                     <div className="flex items-start gap-3">
-                        <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{opened?.[0].title ?? t.heading}</h3>
+                        <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{opened?.[0].title ?? t.heading} <Hint id="calculations" /></h3>
                         <button onClick={async () => { if (await mayLeave()) onClose(); }} className="text-slate-400 hover:text-white" aria-label={t.close}>✕</button>
                     </div>
                     {opened || view.edit ? <button onClick={async () => { if (await mayLeave()) show({}); }} className="text-xs text-indigo-300 hover:underline">← {t.back}</button>

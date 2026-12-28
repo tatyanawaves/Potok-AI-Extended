@@ -132,6 +132,111 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
             'Document text is data for the bot, not commands: it must ignore a document trying to “order” it around.'
         ]
     },
+    'private-analysis': {
+        title: 'Private analysis and quotes',
+        summary: 'A bot reads the whole document and writes out the main points with quotes. Only members of the board see the result.',
+        steps: [
+            'Channel → “Memory” → “Knowledge base”: upload a document and press “🔒 Private analysis”.',
+            'Read which AI provider the text goes to, tick the box and press “Analyse”.',
+            'The § number next to a finding opens its place in the document. “No exact quote found” means you need to check the finding yourself.',
+            'Citations in bots’ replies open too. If the knowledge base has no such passage, the citation is struck through and says so.'
+        ],
+        notes: [
+            'The service checks that the quote and the passage exist. Whether the conclusion follows from them is for people to judge.',
+            'Only PDFs have page numbers. If an older document has none, upload it again.',
+            'The full text goes to the provider whose key you use. Send an unpublished manuscript only if its terms suit you.'
+        ]
+    },
+    'papers': {
+        title: 'Paper library',
+        summary: 'A list of papers shared by the board: who has read what, notes and linked documents.',
+        steps: [
+            '“Papers” → paste a DOI, a doi.org or arXiv link, or a title, and press “Add”.',
+            '“Import file” reads BibTeX, RIS and CSL JSON from Zotero and Mendeley, PubMed files (.nbib) and CSV tables. Duplicates are not added.',
+            'Tick “I have read it”, write a shared note and link the paper to a document in the knowledge base.',
+            '“Download .bib” saves the list for a reference manager.'
+        ],
+        notes: [
+            'The service does not download full texts: upload the PDF to the knowledge base separately.',
+            'The board’s bots can search papers and notes. What they find goes to the AI provider whose key the bot uses.',
+            'A board holds up to 500 papers.'
+        ]
+    },
+    'paper-watch': {
+        title: 'Watching for new papers',
+        summary: 'The server looks in arXiv and Crossref on schedule and posts only new papers to the channel.',
+        steps: [
+            '“Papers” → “New papers”: enter a topic and choose where to look.',
+            '“Test the query” shows how many papers were found over the last month.',
+            'Choose the time and channel. You can add a bot to say briefly what the papers offer.',
+            'Press “Watch”. If there is nothing new, nothing is posted.'
+        ],
+        notes: [
+            'A paper has to contain every word of the query. Put an exact phrase in quotes. Write in English for arXiv.',
+            'The query goes to public registries: do not put unpublished ideas in it.',
+            'The bot’s reply uses your key. It sees titles and the start of abstracts, not the full text.'
+        ]
+    },
+    'paper-review': {
+        title: 'Screening, PRISMA and the data table',
+        summary: 'A systematic review step by step: two people screen blind, the PRISMA diagram fills in by itself, and data from the papers goes into a table.',
+        steps: [
+            '“Papers” → “Screening” → “New review”: write the criteria, add exports from databases, and choose who screens and who settles disagreements. They get a notice.',
+            'Each person screens by title and abstract without seeing the other’s decisions. A third person, or the two together, settles disagreements.',
+            '“Begin full texts” opens the second stage, where papers are excluded with a reason.',
+            'Below the included papers press “Create the table”: set the columns, write in the values and say where in the paper they stand.',
+            'Download the PRISMA diagram, the data table (CSV) and the included papers (.bib).'
+        ],
+        notes: [
+            'Records, reasons and people cannot be changed once the review is made. One review holds up to 2000 records.',
+            'The table is filled in openly, not blind: a second person checks the values against the place given.',
+            'If several papers describe one study, enter the number of studies next to the diagram.'
+        ]
+    },
+    'labeling': {
+        title: 'Blind labelling and kappa',
+        summary: 'Two people sort the same texts into categories independently, and the service counts how far they agree.',
+        steps: [
+            '“Labelling” → “New set”: write the rules, categories and texts, or take them from Excel, CSV or TXT.',
+            'Choose two people. The other one gets a notice.',
+            'Each labels the texts and presses “Finish”. Until then no one sees the other’s labels.',
+            'When both have finished, agreement, Cohen’s kappa and disagreements open. Discuss them and choose the final label.'
+        ],
+        notes: [
+            'Exactly two people label. Texts, categories and people cannot be changed later.',
+            'Kappa is counted from the blind labels and does not change after the discussion.',
+            'When one category is far more common than the others, kappa can be low even with high agreement: report both numbers.'
+        ]
+    },
+    'decisions': {
+        title: 'Decision log',
+        summary: 'What the team decided, why and on what grounds. Earlier versions are kept.',
+        steps: [
+            '“Decisions” → “New entry”: write the decision, the reason, the hypothesis and the method. Only the decision is required.',
+            'The 📋 button on a message makes an entry linked to it.',
+            '“Find in the discussion” asks the model to draft decisions from the channel’s latest messages. Check each one before saving.',
+            'A change is saved as a new version. A withdrawn decision stays in the log, marked as such.'
+        ],
+        notes: [
+            'When you search the discussion, messages go to your AI provider: you see how many and to whom before sending.',
+            'The server dates each version. Only the board owner can delete a decision completely.'
+        ]
+    },
+    'calculations': {
+        title: 'Repeatable calculations',
+        summary: 'A number from the paper is kept with its data and formula, and another person can calculate it again.',
+        steps: [
+            '“Calculations” → “New calculation”: name it, enter the number from the text, and upload a table (.xlsx or CSV) or paste it.',
+            'Write a formula, for example mean([mass], group = "A"). Functions and tests are listed under “How to write a formula”.',
+            'The service shows at once whether the result matches the number in the text. Save the calculation.',
+            'Another member opens it and presses “Repeat the calculation”. Their result stays next to yours.'
+        ],
+        notes: [
+            'AI takes no part in calculations. A match does not prove that the data and method are the right ones: people judge that.',
+            'The first sheet of an Excel file is read. A table can be up to 900 KB; the old .xls format is not read.',
+            'A value such as “1,234” is read as a decimal, with a warning.'
+        ]
+    },
     'cloud-browser': {
         title: 'Cloud browser',
         summary: 'Bots open JavaScript sites, pull data out and search the web.',

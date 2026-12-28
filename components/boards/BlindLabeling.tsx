@@ -14,6 +14,7 @@ import { TableFileError, readTableFile } from '../../services/tableFile';
 import { tableProblem } from './Calculations';
 import { notifyAssigned, notifyToSettle } from '../../services/assigned';
 import type { NoticePlace } from '../../services/mentionNotifications';
+import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
 
 /** Blind labelling of texts by two people, and how far they agree. */
@@ -385,7 +386,7 @@ const BlindLabeling: React.FC<{ board: Board, settings: AISettings, channel: Not
             <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col text-sm text-slate-300">
                 <div className="p-4 border-b border-slate-800 space-y-2">
                     <div className="flex items-start gap-3">
-                        <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{opened?.title ?? t.heading}</h3>
+                        <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{opened?.title ?? t.heading} <Hint id="labeling" /></h3>
                         <button onClick={close} className="text-slate-400 hover:text-white" aria-label={t.close}>✕</button>
                     </div>
                     {opened ? <button onClick={() => show('list')} className="text-xs text-indigo-300 hover:underline">← {t.back}</button>

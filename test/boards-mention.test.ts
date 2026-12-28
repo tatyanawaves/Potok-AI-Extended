@@ -36,6 +36,7 @@ vi.mock('../services/reads', () => ({
     subscribeToReadState: () => () => {}, markRead: vi.fn(async () => {}), EMPTY_READ_STATE: {},
     isBoardUnread: () => false, isChannelUnread: () => false
 }));
+vi.mock('../services/knowledge', () => ({ subscribeToKnowledge: () => () => {} }));
 vi.mock('../services/spend', () => ({ subscribeToSpend: () => () => {} }));
 vi.mock('../components/Forward', () => ({ ForwardButton: () => null, ForwardedLabel: () => null }));
 vi.mock('../components/MemoryPanel', () => ({ default: () => null }));

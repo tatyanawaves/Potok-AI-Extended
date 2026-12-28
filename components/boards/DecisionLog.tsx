@@ -7,6 +7,7 @@ import {
     DecisionDraft, DecisionField, DecisionSource, DecisionText, DecisionVersion, EMPTY_DECISION, FIELDS, MAX_FIELD, byEntry, discussionOf, sourceOf
 } from '../../services/decisionsCore';
 import { MAX_SHOWN, deleteDecision, findDecisions, saveDecision, subscribeToDecisions } from '../../services/decisions';
+import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
 
 /** The board's decision log: what was decided and why, with every version kept. */
@@ -168,7 +169,7 @@ const DecisionLog: React.FC<Props> = ({ board, settings, channelName, messages, 
             <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col text-sm text-slate-300">
                 <div className="p-4 border-b border-slate-800 space-y-3">
                     <div className="flex items-start gap-3">
-                        <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{t.heading}{versions ? ` · ${entries.length}` : ''}</h3>
+                        <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{t.heading}{versions ? ` · ${entries.length}` : ''} <Hint id="decisions" /></h3>
                         <button onClick={close} className="text-slate-400 hover:text-white" aria-label={t.close}>✕</button>
                     </div>
                     <p className="text-xs text-slate-500 leading-relaxed">{t.hint}</p>
