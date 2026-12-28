@@ -1,5 +1,5 @@
 import {
-    arrayUnion, collection, deleteField, doc, getDocs, onSnapshot, serverTimestamp, setDoc, writeBatch, type WriteBatch
+    arrayUnion, collection, deleteField, doc, getDocs, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch, type WriteBatch
 } from 'firebase/firestore';
 import { eraseLabeling } from './boardCleanup';
 import { auth, db } from './firebase';
@@ -84,5 +84,9 @@ export const subscribeToSettled = (
 
 export const settle = (boardId: string, id: string, index: number, category: number | null): Promise<void> =>
     setDoc(labelsRef(boardId, id, 'final'), { labels: { [index]: category ?? deleteField() } }, { merge: true });
+
+/** null: as many as there are papers, or not said. */
+export const setStudies = (boardId: string, id: string, studies: number | null): Promise<void> =>
+    updateDoc(setRef(boardId, id), { studies: studies ?? deleteField() });
 
 export const deleteLabeling = (boardId: string, set: Labeling): Promise<void> => eraseLabeling(db, boardId, set.id, set.raters);

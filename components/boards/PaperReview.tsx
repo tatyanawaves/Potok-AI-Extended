@@ -4,8 +4,8 @@ import { auth } from '../../services/firebase';
 import { isBot } from '../../services/mentions';
 import { safeName } from '../../services/boardExportCore';
 import { decodeText, isOpen, categoriesOf, MAX_CATEGORY_CHARS, NONE } from '../../services/labelingCore';
-import { beginFullText, createLabeling, deleteLabeling, loadItems, settle, subscribeToLabelings } from '../../services/labeling';
-import { PaperData, parseLibrary, toBibtex } from '../../services/papersCore';
+import { beginFullText, createLabeling, deleteLabeling, loadItems, setStudies, settle, subscribeToLabelings } from '../../services/labeling';
+import { PaperData, parseLibrary, skippedIn, toBibtex } from '../../services/papersCore';
 import {
     INCLUDE, MAX_REASONS, MAX_RECORDS, MAX_RECORDS_BYTES, MAX_SOURCES, FlowWords, ScreenSet, flowOf, isScreen, mergeRecords, prismaSvg, resultOf, screenCsv
 } from '../../services/screeningCore';
@@ -19,46 +19,46 @@ const TEXT = {
         hint: 'Two people decide on every paper without seeing each other’s decisions, first by title and abstract, then by full text. A third person settles disagreements. The PRISMA 2020 diagram fills in by itself.',
         create: 'New review', empty: 'No reviews yet.', back: 'All reviews', records: 'records', open: 'Open', remove: 'Delete', sure: 'Delete this review with all its decisions? This cannot be undone.',
         title: 'Review question', criteria: 'Inclusion and exclusion criteria', sources: 'Where the records come from', library: 'Library of this board', file: 'Add export files', nameSource: 'Name of the source',
-        files: 'BibTeX, RIS, CSL JSON and PubMed (.nbib) files fit. Name each source as in your search: PubMed, Scopus and so on.', nothing: (f: string) => `No papers found in “${f}”.`, big: (f: string) => `“${f}” is larger than 20 MB.`,
-        total: (n: number, d: number) => `To screen: ${n}. Duplicates removed: ${d}.`, many: `One review holds at most ${MAX_RECORDS} records.`, noAbstract: (n: number) => ` Without an abstract: ${n}.`,
+        files: 'BibTeX, RIS, CSL JSON, PubMed (.nbib) and CSV files fit. Name each source as in your search: PubMed, Scopus and so on.', nothing: (f: string) => `No papers found in “${f}”.`, big: (f: string) => `“${f}” is larger than 20 MB.`,
+        total: (n: number, d: number) => `To screen: ${n}. Duplicates removed: ${d}.`, many: `One review holds at most ${MAX_RECORDS} records.`, noAbstract: (n: number) => ` Without an abstract: ${n}.`, skipped: (n: number) => `without a title, left out: ${n}`,
         reasons: `Reasons to exclude a full text, one per line, up to ${MAX_REASONS}`, reasonsDefault: 'Different topic\nDifferent type of study\nNo data needed for the review',
         who: 'Who decides', choose: 'choose', judge: 'Who settles disagreements', nobody: 'the two together', fixed: 'Records, reasons and people cannot be changed later.', make: 'Create', cancel: 'Cancel', two: 'The board needs at least two people.',
         include: 'Include', exclude: 'Exclude', noText: 'No full text found', stage: { 1: 'Stage 1: title and abstract', 2: 'Stage 2: full text' }, unsure: 'When in doubt at this stage, include: the full text will settle it.',
         screen: 'Decide', working: 'deciding', finished: 'finished', agreement: (k: string, p: string) => `Include or not: kappa ${k}, agreement ${p}`, noKappa: 'not defined',
         differ: (n: number) => `To settle: ${n}`, settled: 'All decisions are settled.', settles: (who: string) => `Settled by: ${who}`, undecided: 'not settled', change: 'Settled disagreements',
         begin: (n: number) => `Begin full texts: ${n}`, beginSure: 'Begin the second stage? Decisions of the first one can no longer be changed.', waitCreator: 'The review’s author or the board owner begins the second stage.',
-        diagram: 'PRISMA diagram', download: 'Download diagram (SVG)', csv: 'CSV', bib: 'Included papers (.bib)', reports: 'The diagram counts papers. If several papers describe one study, state the number of studies separately.', failed: 'It did not work',
-        prisma: { identified: 'Records identified', removed: 'Removed before screening', duplicates: 'duplicates', screened: 'Records screened', excluded: 'Records excluded', sought: 'Reports sought for retrieval', noText: 'Reports not retrieved', assessed: 'Reports assessed for eligibility', excludedText: 'Reports excluded', included: 'Reports included in review' }
+        diagram: 'PRISMA diagram', download: 'Download diagram (SVG)', csv: 'CSV', bib: 'Included papers (.bib)', reports: 'The diagram counts papers. If several describe one study, give the number of studies here.', studies: 'Studies in the included papers', failed: 'It did not work',
+        prisma: { identified: 'Records identified', removed: 'Removed before screening', duplicates: 'duplicates', screened: 'Records screened', excluded: 'Records excluded', sought: 'Reports sought for retrieval', noText: 'Reports not retrieved', assessed: 'Reports assessed for eligibility', excludedText: 'Reports excluded', included: 'Reports included in review', studies: 'Studies included in review' }
     },
     ru: {
         hint: 'Двое решают по каждой статье, не видя решений друг друга: сначала по названию и аннотации, потом по полному тексту. Разногласия решает третий. Схема PRISMA 2020 заполняется сама.',
         create: 'Новый обзор', empty: 'Обзоров пока нет.', back: 'Все обзоры', records: 'записей', open: 'Открыть', remove: 'Удалить', sure: 'Удалить этот обзор со всеми решениями? Вернуть его будет нельзя.',
         title: 'Вопрос обзора', criteria: 'Критерии включения и исключения', sources: 'Откуда записи', library: 'Библиотека этой доски', file: 'Добавить файлы выгрузки', nameSource: 'Название источника',
-        files: 'Подходят BibTeX, RIS, CSL JSON и файлы PubMed (.nbib). Назовите источники так, как искали: PubMed, Scopus и так далее.', nothing: (f: string) => `В файле «${f}» не нашлось статей.`, big: (f: string) => `Файл «${f}» больше 20 МБ.`,
-        total: (n: number, d: number) => `К отбору: ${n}. Убрано дублей: ${d}.`, many: `В одном обзоре может быть не больше ${MAX_RECORDS} записей.`, noAbstract: (n: number) => ` Без аннотации: ${n}.`,
+        files: 'Подходят BibTeX, RIS, CSL JSON, PubMed (.nbib) и CSV. Назовите источники так, как искали: PubMed, Scopus и так далее.', nothing: (f: string) => `В файле «${f}» не нашлось статей.`, big: (f: string) => `Файл «${f}» больше 20 МБ.`,
+        total: (n: number, d: number) => `К отбору: ${n}. Убрано дублей: ${d}.`, many: `В одном обзоре может быть не больше ${MAX_RECORDS} записей.`, noAbstract: (n: number) => ` Без аннотации: ${n}.`, skipped: (n: number) => `без названия, пропущено: ${n}`,
         reasons: `Причины исключить полный текст, по одной в строке, до ${MAX_REASONS}`, reasonsDefault: 'Другая тема\nДругой тип исследования\nНет нужных данных',
         who: 'Кто отбирает', choose: 'выберите', judge: 'Кто решает разногласия', nobody: 'эти двое вместе', fixed: 'Записи, причины и участников потом изменить нельзя.', make: 'Создать', cancel: 'Отмена', two: 'На доске должно быть хотя бы два человека.',
         include: 'Включить', exclude: 'Исключить', noText: 'Полный текст не найден', stage: { 1: 'Этап 1: название и аннотация', 2: 'Этап 2: полный текст' }, unsure: 'Сомневаетесь на этом этапе — включайте: решит полный текст.',
         screen: 'Отбирать', working: 'отбирает', finished: 'готово', agreement: (k: string, p: string) => `Включить или нет: каппа ${k}, совпадение ${p}`, noKappa: 'не определена',
         differ: (n: number) => `Осталось решить: ${n}`, settled: 'Все решения приняты.', settles: (who: string) => `Решает: ${who}`, undecided: 'не решено', change: 'Решённые разногласия',
         begin: (n: number) => `Перейти к полным текстам: ${n}`, beginSure: 'Начать второй этап? Решения первого изменить будет нельзя.', waitCreator: 'Второй этап начинает автор обзора или владелец доски.',
-        diagram: 'Схема PRISMA', download: 'Скачать схему (SVG)', csv: 'CSV', bib: 'Включённые статьи (.bib)', reports: 'Схема считает статьи. Если несколько статей описывают одно исследование, число исследований укажите отдельно.', failed: 'Не получилось',
-        prisma: { identified: 'Найдено записей', removed: 'Убрано до отбора', duplicates: 'дубли', screened: 'Просмотрено записей', excluded: 'Исключено записей', sought: 'Запрошено полных текстов', noText: 'Полный текст не найден', assessed: 'Оценено полных текстов', excludedText: 'Исключено полных текстов', included: 'Включено в обзор' }
+        diagram: 'Схема PRISMA', download: 'Скачать схему (SVG)', csv: 'CSV', bib: 'Включённые статьи (.bib)', reports: 'Схема считает статьи. Если несколько статей описывают одно исследование, укажите здесь число исследований.', studies: 'Исследований во включённых статьях', failed: 'Не получилось',
+        prisma: { identified: 'Найдено записей', removed: 'Убрано до отбора', duplicates: 'дубли', screened: 'Просмотрено записей', excluded: 'Исключено записей', sought: 'Запрошено полных текстов', noText: 'Полный текст не найден', assessed: 'Оценено полных текстов', excludedText: 'Исключено полных текстов', included: 'Включено статей', studies: 'Включено исследований' }
     },
     kk: {
         hint: 'Екі адам әр мақала бойынша бір-бірінің шешімін көрмей шешеді: алдымен атауы мен аңдатпасы, сосын толық мәтіні бойынша. Келіспеушілікті үшінші адам шешеді. PRISMA 2020 сызбасы өзі толады.',
         create: 'Жаңа шолу', empty: 'Әзірге шолу жоқ.', back: 'Барлық шолу', records: 'жазба', open: 'Ашу', remove: 'Жою', sure: 'Бұл шолуды барлық шешімімен бірге жою керек пе? Қайтару мүмкін емес.',
         title: 'Шолу сұрағы', criteria: 'Қосу және шығару өлшемдері', sources: 'Жазбалар қайдан', library: 'Осы тақтаның кітапханасы', file: 'Экспорт файлдарын қосу', nameSource: 'Дереккөз атауы',
-        files: 'BibTeX, RIS, CSL JSON және PubMed (.nbib) файлдары жарайды. Дереккөздерді іздегеніңіздей атаңыз: PubMed, Scopus және т.б.', nothing: (f: string) => `«${f}» файлында мақала табылмады.`, big: (f: string) => `«${f}» файлы 20 МБ-тан үлкен.`,
-        total: (n: number, d: number) => `Іріктеуге: ${n}. Алынған қайталама: ${d}.`, many: `Бір шолуда ең көбі ${MAX_RECORDS} жазба болады.`, noAbstract: (n: number) => ` Аңдатпасыз: ${n}.`,
+        files: 'BibTeX, RIS, CSL JSON, PubMed (.nbib) және CSV файлдары жарайды. Дереккөздерді іздегеніңіздей атаңыз: PubMed, Scopus және т.б.', nothing: (f: string) => `«${f}» файлында мақала табылмады.`, big: (f: string) => `«${f}» файлы 20 МБ-тан үлкен.`,
+        total: (n: number, d: number) => `Іріктеуге: ${n}. Алынған қайталама: ${d}.`, many: `Бір шолуда ең көбі ${MAX_RECORDS} жазба болады.`, noAbstract: (n: number) => ` Аңдатпасыз: ${n}.`, skipped: (n: number) => `атауы жоқ, өткізілді: ${n}`,
         reasons: `Толық мәтінді шығару себептері, әр жолға біреуден, ең көбі ${MAX_REASONS}`, reasonsDefault: 'Басқа тақырып\nЗерттеу түрі басқа\nКеректі дерек жоқ',
         who: 'Кім іріктейді', choose: 'таңдаңыз', judge: 'Келіспеушілікті кім шешеді', nobody: 'осы екеуі бірге', fixed: 'Жазбаларды, себептерді және қатысушыларды кейін өзгертуге болмайды.', make: 'Құру', cancel: 'Бас тарту', two: 'Тақтада кемінде екі адам болуы керек.',
         include: 'Қосу', exclude: 'Шығару', noText: 'Толық мәтін табылмады', stage: { 1: '1-кезең: атауы мен аңдатпасы', 2: '2-кезең: толық мәтін' }, unsure: 'Бұл кезеңде күмәндансаңыз, қосыңыз: толық мәтін шешеді.',
         screen: 'Іріктеу', working: 'іріктеп жатыр', finished: 'дайын', agreement: (k: string, p: string) => `Қосу не қоспау: каппа ${k}, сәйкестік ${p}`, noKappa: 'анықталмаған',
         differ: (n: number) => `Шешу қалды: ${n}`, settled: 'Барлық шешім қабылданды.', settles: (who: string) => `Шешетін: ${who}`, undecided: 'шешілмеген', change: 'Шешілген келіспеушіліктер',
         begin: (n: number) => `Толық мәтіндерге өту: ${n}`, beginSure: 'Екінші кезеңді бастау керек пе? Бірінші кезең шешімдерін өзгерту мүмкін болмайды.', waitCreator: 'Екінші кезеңді шолу авторы немесе тақта иесі бастайды.',
-        diagram: 'PRISMA сызбасы', download: 'Сызбаны жүктеу (SVG)', csv: 'CSV', bib: 'Қосылған мақалалар (.bib)', reports: 'Сызба мақалаларды санайды. Бірнеше мақала бір зерттеуді сипаттаса, зерттеу санын бөлек көрсетіңіз.', failed: 'Орындалмады',
-        prisma: { identified: 'Табылған жазба', removed: 'Іріктеуге дейін алынды', duplicates: 'қайталама', screened: 'Қаралған жазба', excluded: 'Шығарылған жазба', sought: 'Сұралған толық мәтін', noText: 'Толық мәтін табылмады', assessed: 'Бағаланған толық мәтін', excludedText: 'Шығарылған толық мәтін', included: 'Шолуға қосылды' }
+        diagram: 'PRISMA сызбасы', download: 'Сызбаны жүктеу (SVG)', csv: 'CSV', bib: 'Қосылған мақалалар (.bib)', reports: 'Сызба мақалаларды санайды. Бірнеше мақала бір зерттеуді сипаттаса, зерттеу санын осында көрсетіңіз.', studies: 'Қосылған мақалалардағы зерттеу саны', failed: 'Орындалмады',
+        prisma: { identified: 'Табылған жазба', removed: 'Іріктеуге дейін алынды', duplicates: 'қайталама', screened: 'Қаралған жазба', excluded: 'Шығарылған жазба', sought: 'Сұралған толық мәтін', noText: 'Толық мәтін табылмады', assessed: 'Бағаланған толық мәтін', excludedText: 'Шығарылған толық мәтін', included: 'Қосылған мақала', studies: 'Қосылған зерттеу' }
     }
 };
 type Words = Omit<typeof TEXT.ru, 'prisma'> & { prisma: FlowWords };
@@ -95,7 +95,7 @@ const NewReview: React.FC<Place & Shared & { onDone: () => void }> = ({ board, s
     const [criteria, setCriteria] = useState('');
     const [reasonText, setReasonText] = useState(t.reasonsDefault);
     const [useLibrary, setUseLibrary] = useState(false);
-    const [files, setFiles] = useState<{ name: string, papers: PaperData[] }[]>([]);
+    const [files, setFiles] = useState<{ name: string, papers: PaperData[], skipped: number }[]>([]);
     const [raters, setRaters] = useState<string[]>([auth.currentUser?.uid ?? '', people.length === 2 ? people.find(p => p.id !== auth.currentUser?.uid)?.id ?? '' : '']);
     const [judge, setJudge] = useState('');
     const [busy, setBusy] = useState(false);
@@ -118,8 +118,9 @@ const NewReview: React.FC<Place & Shared & { onDone: () => void }> = ({ board, s
         for (const file of chosen.slice(0, MAX_SOURCES - 1 - files.length)) {
             try {
                 if (file.size > 20 * 1024 * 1024) { onError(t.big(file.name)); continue; }
-                const found = parseLibrary(decodeText(await file.arrayBuffer()));
-                if (found.length) setFiles(now => [...now, { name: file.name.replace(/\.[^.]+$/, '').slice(0, 60), papers: found }]);
+                const text = decodeText(await file.arrayBuffer());
+                const found = parseLibrary(text);
+                if (found.length) setFiles(now => [...now, { name: file.name.replace(/\.[^.]+$/, '').slice(0, 60), papers: found, skipped: skippedIn(text, found) }]);
                 else onError(t.nothing(file.name));
             } catch (e) { onError(e); }
         }
@@ -146,11 +147,11 @@ const NewReview: React.FC<Place & Shared & { onDone: () => void }> = ({ board, s
                 {files.map((f, i) => (
                     <div key={i} className="flex items-center gap-2">
                         <input value={f.name} maxLength={60} aria-label={t.nameSource} onChange={e => { const name = e.target.value; setFiles(now => now.map((x, j) => j === i ? { ...x, name } : x)); }} className={`${field} flex-1 min-w-0`} />
-                        <span>{f.papers.length}</span>
+                        <span>{f.papers.length}{f.skipped ? ` (${t.skipped(f.skipped)})` : ''}</span>
                         <button type="button" onClick={() => setFiles(now => now.filter((_, j) => j !== i))} aria-label={`${t.remove}: ${f.name}`} className="text-slate-500 hover:text-rose-300">✕</button>
                     </div>
                 ))}
-                <label className="block">{t.file}<input type="file" multiple accept=".bib,.bibtex,.ris,.nbib,.json,.txt" className="block mt-1 max-w-full" onChange={e => { read([...(e.target.files ?? [])]); e.target.value = ''; }} /></label>
+                <label className="block">{t.file}<input type="file" multiple accept=".bib,.bibtex,.ris,.nbib,.json,.csv,.tsv,.txt" className="block mt-1 max-w-full" onChange={e => { read([...(e.target.files ?? [])]); e.target.value = ''; }} /></label>
                 <p className="text-slate-500 leading-relaxed">{t.files}</p>
                 {sources.length > 0 && <p role="status" className={tooMany || tooBig ? 'text-rose-300' : 'text-emerald-300'}>{t.total(records.length, duplicates)}{t.noAbstract(records.filter(r => !r.abstract).length)}{tooMany ? ` ${t.many}` : tooBig ? ` ${labelingWords(settings.language).problem.big}` : ''}</p>}
             </fieldset>
@@ -238,7 +239,7 @@ const Review: React.FC<Shared & { board: Board, settings: AISettings, one: Scree
     const papers1 = usePapers(boardId, one.id, onError), papers2 = usePapers(boardId, two?.id, onError);
     const result1 = labels1 && resultOf(labels1.first, labels1.second, labels1.settled);
     const result2 = labels2 && resultOf(labels2.first, labels2.second, labels2.settled);
-    const flow = flowOf(one, result1, result2);
+    const flow = { ...flowOf(one, result1, result2), ...(two?.studies === undefined ? {} : { studies: two.studies }) };
     const svg = prismaSvg(flow, t.prisma);
 
     const current = [one, two].find(s => s && s.id === screening && s.raters.includes(uid) && !s.done.includes(uid));
@@ -276,6 +277,14 @@ const Review: React.FC<Shared & { board: Board, settings: AISettings, one: Scree
                     alt={[`${t.prisma.identified}: ${flow.sources.reduce((n, s) => n + s.count, 0)}`, `${t.prisma.duplicates}: ${flow.duplicates}`,
                         ...(['screened', 'excluded', 'sought', 'noText', 'assessed', 'included'] as const).map(k => `${t.prisma[k]}: ${flow[k] ?? '…'}`)].join('; ')} />
                 <p className="text-xs text-slate-500">{t.reports}</p>
+                {two && included && included.length > 0 && (mayBegin || two.raters.includes(uid)) && (
+                    <label className="block text-xs">{t.studies} <input type="number" min={1} max={included.length} defaultValue={two.studies ?? ''} className={`${field} !w-24 ml-2`}
+                        onBlur={e => {
+                            const n = e.target.value === '' ? null : Math.min(included.length, Math.max(1, Math.round(Number(e.target.value))));
+                            e.target.value = n === null ? '' : String(n);
+                            if ((n ?? undefined) !== two.studies) setStudies(boardId, two.id, n).catch(onError);
+                        }} /></label>
+                )}
                 <button onClick={() => save(`${safeName(one.title)} - PRISMA.svg`, 'image/svg+xml', svg)} className={`${plain} text-xs`}>{t.download}</button>
             </section>
         </div>

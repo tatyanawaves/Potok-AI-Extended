@@ -1,4 +1,5 @@
 import { readTable } from './labelingCore';
+import { chi2Upper, tCritical, tTwoSided } from './statistics';
 
 /**
  * Calculations anyone on the board can repeat: a number from a paper, the
@@ -17,7 +18,7 @@ export const MAX_FORMULA = 1000;
 /** A Firestore document holds 1 MiB. */
 export const MAX_DATA_BYTES = 900_000;
 
-export type CalcProblem = 'syntax' | 'unknown' | 'notNumber' | 'noRows' | 'column' | 'arguments' | 'notFinite' | 'table' | 'type';
+export type CalcProblem = 'syntax' | 'unknown' | 'notNumber' | 'noRows' | 'column' | 'arguments' | 'notFinite' | 'table' | 'type' | 'groups';
 export class CalcError extends Error {
     constructor(public problem: CalcProblem, public detail = '') { super(`${problem}: ${detail}`); }
 }
@@ -151,10 +152,51 @@ const quantile = (xs: number[], p: number) => {
 /** Over one value a row. */
 const OVER_ROWS: Record<string, (xs: number[]) => number> = {
     mean, sum: total, median: xs => quantile(xs, 0.5), variance, sd: xs => Math.sqrt(variance(xs)), sdp: xs => Math.sqrt(squares(xs) / xs.length),
-    se: xs => Math.sqrt(variance(xs) / xs.length), min: xs => xs.reduce((a, b) => Math.min(a, b)), max: xs => xs.reduce((a, b) => Math.max(a, b))
+    se: xs => Math.sqrt(variance(xs) / xs.length),
+    // Half the 95% confidence interval of the mean: mean(x) - ci95(x) … mean(x) + ci95(x).
+    ci95: xs => tCritical(0.05, xs.length - 1) * Math.sqrt(variance(xs) / xs.length), min: xs => xs.reduce((a, b) => Math.min(a, b)), max: xs => xs.reduce((a, b) => Math.max(a, b))
+};
+const products = (xs: number[], ys: number[]) => { const mx = mean(xs), my = mean(ys); return total(xs.map((x, i) => (x - mx) * (ys[i] - my))); };
+const corr = (xs: number[], ys: number[]) => products(xs, ys) / Math.sqrt(squares(xs) * squares(ys));
+const pairedT = (xs: number[], ys: number[]) => { const d = xs.map((x, i) => x - ys[i]); return mean(d) / Math.sqrt(variance(d) / d.length); };
+/** At least `least` rows, or a p-value would mean nothing. */
+const enough = (xs: number[], least: number) => { if (xs.length < least) throw new CalcError('noRows'); };
+
+/** Over two values a row. As in Excel, y goes first in slope and intercept. */
+const OVER_PAIRS: Record<string, (xs: number[], ys: number[]) => number> = {
+    corr,
+    corr_p: (xs, ys) => { enough(xs, 3); const r = corr(xs, ys), df = xs.length - 2; return tTwoSided(r * Math.sqrt(df / (1 - r * r)), df); },
+    slope: (ys, xs) => products(xs, ys) / squares(xs),
+    intercept: (ys, xs) => mean(ys) - products(xs, ys) / squares(xs) * mean(xs),
+    paired_t: pairedT,
+    paired_p: (xs, ys) => tTwoSided(pairedT(xs, ys), xs.length - 1)
+};
+/** Welch's test: two groups whose variances may differ. */
+const welch = (xs: number[], ys: number[]): { t: number, df: number } => {
+    const a = variance(xs) / xs.length, b = variance(ys) / ys.length;
+    return { t: (mean(xs) - mean(ys)) / Math.sqrt(a + b), df: (a + b) ** 2 / (a * a / (xs.length - 1) + b * b / (ys.length - 1)) };
+};
+const OVER_GROUPS: Record<string, (xs: number[], ys: number[]) => number> = {
+    welch_t: (xs, ys) => welch(xs, ys).t,
+    welch_p: (xs, ys) => { const { t, df } = welch(xs, ys); return tTwoSided(t, df); }
+};
+/** Pearson's test of independence, without Yates's correction. */
+const independence = (pairs: [string, string][]): { chi2: number, df: number } => {
+    const count = (keys: string[]) => keys.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>());
+    const rows = count(pairs.map(p => p[0])), columns = count(pairs.map(p => p[1])), cells = count(pairs.map(p => JSON.stringify(p)));
+    const parts = [...rows].flatMap(([r, a]) => [...columns].map(([c, b]) => {
+        const expected = a * b / pairs.length;
+        return ((cells.get(JSON.stringify([r, c])) ?? 0) - expected) ** 2 / expected;
+    }));
+    if (rows.size < 2 || columns.size < 2) throw new CalcError('noRows');
+    return { chi2: total(parts), df: (rows.size - 1) * (columns.size - 1) };
+};
+const OVER_KINDS: Record<string, (pairs: [string, string][]) => number> = {
+    chi2: pairs => independence(pairs).chi2,
+    chi2_p: pairs => { const { chi2, df } = independence(pairs); return chi2Upper(chi2, df); }
 };
 const OF_NUMBER: Record<string, (x: number) => number> = { abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10 };
-export const FUNCTIONS = ['count', 'distinct', ...Object.keys(OVER_ROWS), 'quantile', 'corr', ...Object.keys(OF_NUMBER), 'round'];
+export const FUNCTIONS = ['count', 'distinct', ...Object.keys(OVER_ROWS), 'quantile', ...Object.keys(OVER_PAIRS), ...Object.keys(OVER_GROUPS), ...Object.keys(OVER_KINDS), ...Object.keys(OF_NUMBER), 'round'];
 
 export interface CalcResult {
     value: number;
@@ -192,7 +234,21 @@ export const calculate = (formula: string, table: Table): CalcResult => {
 
     const overRows = (node: Node & { is: 'call' }): number => {
         const { name, args } = node;
-        const values = name === 'corr' ? 2 : 1;
+        if (Object.hasOwn(OVER_GROUPS, name)) {
+            if (args.length !== 3) throw new CalcError('arguments', name);
+            const groups: [number[], number[]] = [[], []], missing = [0, 0];
+            rows.forEach((_, row) => {
+                const [a, b] = [truth(work(args[1], row)) === true, truth(work(args[2], row)) === true];
+                if (a && b) throw new CalcError('groups', `${row + 1}`);
+                if (!a && !b) return;
+                const x = number(work(args[0], row));
+                if (x === null) missing[a ? 0 : 1]++; else groups[a ? 0 : 1].push(x);
+            });
+            groups.forEach((g, i) => used.push({ name: `${name}, ${i + 1}`, rows: g.length, missing: missing[i] }));
+            return OVER_GROUPS[name](...groups);
+        }
+        const kinds = Object.hasOwn(OVER_KINDS, name);
+        const values = kinds || Object.hasOwn(OVER_PAIRS, name) ? 2 : 1;
         const fixed = name === 'quantile' ? 1 : 0;
         if (name === 'count' ? args.length > 2 : args.length < values + fixed || args.length > values + fixed + 1) throw new CalcError('arguments', name);
         const condition = args[values + fixed];
@@ -209,14 +265,11 @@ export const calculate = (formula: string, table: Table): CalcResult => {
         used.push({ name, rows: kept.length, missing });
         if (name === 'count') return kept.length;
         if (name === 'distinct') return new Set(kept.map(([v]) => isCell(v) ? v.text : String(v))).size;
+        if (kinds) return OVER_KINDS[name](kept.map(row => row.map(v => isCell(v) ? v.text : String(v)) as [string, string]));
         const [xs, ys] = Array.from({ length: values }, (_, i) => kept.map(v => number(v[i])!));
         if (!xs.length) throw new CalcError('noRows', name);
         if (name === 'quantile') return quantile(xs, number(work(args[1], null)) ?? NaN);
-        if (name === 'corr') {
-            const mx = mean(xs), my = mean(ys);
-            return total(xs.map((x, i) => (x - mx) * (ys[i] - my))) / Math.sqrt(squares(xs) * squares(ys));
-        }
-        return OVER_ROWS[name](xs);
+        return values === 2 ? OVER_PAIRS[name](xs, ys) : OVER_ROWS[name](xs);
     };
 
     /** `row` is null outside functions over rows, where a column has no single value. */

@@ -13,6 +13,7 @@ import { terminalEntryOf, capEntries } from '../terminal';
 import { textToolCalls } from '../textToolCalls';
 import { orchestratorLabels } from '../orchestratorCore';
 import { plainReply } from '../replyText';
+import { searchResearch } from '../researchCore';
 
 /** Every tool name: for markup left in a final reply, whatever tool it names. */
 const ANY_TOOL = { has: () => true };
@@ -163,6 +164,17 @@ const BUILTIN_TOOLS: McpTool[] = [
     }
 ];
 
+/** Offered when the store can read the library and the decisions. */
+const RESEARCH_TOOL: McpTool = {
+    name: 'board_research',
+    description: 'Search the board library of papers (titles, authors, abstracts, the team\'s notes) and the log of the team\'s decisions, by words. Use it when asked what the team has read, noted or decided. Leave the query empty for the latest.',
+    inputSchema: {
+        type: 'object',
+        properties: { query: { type: 'string', description: 'A few key words, in the language of the papers or of the team.' } },
+        required: ['query']
+    }
+};
+
 /**
  * Offered only inside an orchestrated task. Some work takes minutes — a video
  * render, a long build — and a bot that polls in a loop burns its tool rounds
@@ -185,7 +197,7 @@ const WAIT_TOOL: McpTool = {
 export const MIN_WAIT_SECONDS = 30;
 export const MAX_WAIT_SECONDS = 1800;
 
-const isBuiltin = (name: string) => name === WAIT_TOOL.name || BUILTIN_TOOLS.some(t => t.name === name);
+const isBuiltin = (name: string) => name === WAIT_TOOL.name || name === RESEARCH_TOOL.name || BUILTIN_TOOLS.some(t => t.name === name);
 
 // --- Prompt -------------------------------------------------------------------
 
@@ -339,7 +351,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     // Connect every server; a dead one must not silence the bot. Servers are
     // reached in parallel: one slow handshake used to delay the whole turn.
     const toolOwner = new Map<string, McpConnection>();
-    const builtins: McpTool[] = assignment ? [...BUILTIN_TOOLS, WAIT_TOOL] : [...BUILTIN_TOOLS];
+    const builtins: McpTool[] = [...BUILTIN_TOOLS, ...(store.loadResearch ? [RESEARCH_TOOL] : []), ...(assignment ? [WAIT_TOOL] : [])];
     const external: McpTool[] = [];
     const serverOf = new Map<McpTool, string>();
     const notes: string[] = [];
@@ -443,6 +455,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
             return 'Saved to board memory.';
         }
         const query = String(args.query || '');
+        if (name === RESEARCH_TOOL.name) return store.loadResearch ? searchResearch(query, await store.loadResearch(boardId)) : 'This board has no library here.';
         const [found, passages] = await Promise.all([
             findNotes(store, settings, boardId, query, 5),
             findKnowledge(store, settings, boardId, query, 3).catch(() => [])

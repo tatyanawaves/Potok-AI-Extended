@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AISettings, Board } from '../../types';
 import { auth } from '../../services/firebase';
 import { safeName } from '../../services/boardExportCore';
-import { decodeText } from '../../services/labelingCore';
+import { TableFileError, readTableFile } from '../../services/tableFile';
 import {
     CalcCheck, CalcError, CalcProblem, CalcResult, CalcVersion, ENGINE, FUNCTIONS, MAX_DATA_BYTES, MAX_FORMULA, Table,
     agrees, byEntry, calculate, sameResult, summaryOf, tableOf
@@ -18,61 +18,62 @@ const TEXT = {
         heading: 'Calculations', button: 'Calculations', close: 'Close', back: 'All calculations', create: 'New calculation', empty: 'No calculations yet.', open: 'Open', failed: 'It did not work',
         hint: 'A number from the text, with its data and formula. Anyone on the board can repeat it. AI takes no part: the formula is worked out by fixed rules. Changes are saved as a new version, and earlier ones stay.',
         title: 'What is calculated', titleEg: 'Mean gain in group A, table 2', stated: 'Number in the text', statedEg: '4.33 or 42%', formula: 'Formula', note: 'Note: source of the data, page, units',
-        data: 'Data', file: 'Table from a file (CSV or TSV)', paste: 'or paste it, for example from Excel, headings first', drop: 'Remove the data', big: 'The table is larger than 900 KB.', rows: (n: number) => `rows: ${n}`,
+        data: 'Data', file: 'Table from a file (Excel .xlsx, first sheet, or CSV)', paste: 'or paste it, for example from Excel, headings first', drop: 'Remove the data', big: 'The table is larger than 900 KB.', xls: 'The old .xls format is not read. Save the table as .xlsx or CSV.', broken: 'This Excel file could not be read. Save the table as CSV.', rows: (n: number) => `rows: ${n}`,
         column: 'Column', numbers: 'numbers', missing: 'empty', other: 'text', range: 'from–to', doubt: (n: number, eg: string) => `${n} values such as “${eg}” were read with a decimal comma. If the comma separates thousands, remove it.`,
-        help: 'How to write a formula', helpText: 'Columns go by name; put a name with spaces in square brackets: [body mass]. A second value after the comma is a condition: only rows that meet it are counted. Compare with = != < > <= >=, join with and, or, not. Empty cells, NA and “-” are left out. Separate arguments with a comma or semicolon, and write decimals in the formula with a point.', functions: 'Functions',
+        help: 'How to write a formula', helpText: 'Columns go by name; put a name with spaces in square brackets: [body mass]. A second value after the comma is a condition: only rows that meet it are counted. Compare with = != < > <= >=, join with and, or, not. Empty cells, NA and “-” are left out. Separate arguments with a comma or semicolon, and write decimals in the formula with a point.', functions: 'Functions', tests: 'Tests give two-sided p-values. welch_p(value, group = "A", group = "B"): two groups, variances may differ. paired_p(before, after): the same people twice. corr_p(x, y): correlation. chi2_p(a, b): two columns of categories, without Yates’s correction; unreliable when expected counts are below 5. slope(y, x) and intercept(y, x): a straight line. ci95(x): half the 95% interval of the mean. With _t or without _p you get the statistic itself.',
         result: 'Result', used: (name: string, rows: number, missing: number) => `${name}: ${rows} rows${missing ? `, ${missing} without a value` : ''}`,
         agrees: 'Matches the number in the text', differs: 'Does not match the number in the text', nothing: 'No number to compare with', save: 'Save', saveNext: (n: number) => `Save as version ${n}`, cancel: 'Cancel', leave: 'Close without saving?', leaveYes: 'Close',
         version: 'Version', by: 'by', edit: 'New version', earlier: 'Earlier versions', takeData: 'Download data', show: 'Data', first: (n: number) => `First ${n} rows`,
         repeat: 'Repeat the calculation', same: 'The same result.', notSame: (x: string) => `A different result: ${x}`, repeated: 'Repeated by', nobody: 'No one else has repeated it yet.', own: 'Another person’s repeat is recorded; the author’s is not.',
         means: 'A repeat shows that this formula on this data gives this number. Whether the formula and data are the right ones is for people to judge.', engine: 'The calculation rules have changed since this version was saved.',
         changed: 'The stored table is missing or is not the one used here', remove: 'Delete', sure: 'Delete this calculation with all versions and data? This cannot be undone.',
-        problems: { syntax: 'The formula breaks off or has an extra sign', unknown: 'No such column or function', notNumber: 'Not a number', noRows: 'Too few rows with values', column: 'Say what to take of the column, for example mean(…)', arguments: 'Wrong number or value of arguments', notFinite: 'No result, for example division by zero', table: 'Two columns have the same name', type: 'A condition is expected in one place and a value in another' }
+        problems: { syntax: 'The formula breaks off or has an extra sign', unknown: 'No such column or function', notNumber: 'Not a number', noRows: 'Too few rows with values', column: 'Say what to take of the column, for example mean(…)', arguments: 'Wrong number or value of arguments', notFinite: 'No result, for example division by zero', table: 'Two columns have the same name', type: 'A condition is expected in one place and a value in another', groups: 'A row is in both groups' }
     },
     ru: {
         heading: 'Проверка расчётов', button: 'Расчёты', close: 'Закрыть', back: 'Все расчёты', create: 'Новый расчёт', empty: 'Расчётов пока нет.', open: 'Открыть', failed: 'Не получилось',
         hint: 'Число из текста вместе с данными и формулой. Любой участник доски может его пересчитать. ИИ не участвует: формула считается по постоянным правилам. Правка сохраняется новой версией, прежние остаются.',
         title: 'Что считаем', titleEg: 'Средний прирост в группе A, таблица 2', stated: 'Число в тексте', statedEg: '4,33 или 42%', formula: 'Формула', note: 'Примечание: откуда данные, страница, единицы',
-        data: 'Данные', file: 'Таблица из файла (CSV или TSV)', paste: 'или вставьте её, например из Excel, вместе с заголовками', drop: 'Убрать данные', big: 'Таблица больше 900 КБ.', rows: (n: number) => `строк: ${n}`,
+        data: 'Данные', file: 'Таблица из файла (Excel .xlsx, первый лист, или CSV)', paste: 'или вставьте её, например из Excel, вместе с заголовками', drop: 'Убрать данные', big: 'Таблица больше 900 КБ.', xls: 'Старый формат .xls не читается. Сохраните таблицу в .xlsx или CSV.', broken: 'Этот файл Excel не удалось прочитать. Сохраните таблицу в CSV.', rows: (n: number) => `строк: ${n}`,
         column: 'Столбец', numbers: 'чисел', missing: 'пусто', other: 'текст', range: 'от–до', doubt: (n: number, eg: string) => `Значений вроде «${eg}»: ${n}. Запятая прочитана как десятичная. Если она отделяет тысячи, уберите её.`,
-        help: 'Как писать формулу', helpText: 'Столбцы пишутся по названию, название с пробелами — в квадратных скобках: [масса тела]. Второе значение после запятой — условие: считаются только подходящие строки. Сравнения: = != < > <= >=, связки: and, or, not. Пустые ячейки, NA и «-» пропускаются. Аргументы разделяйте запятой или точкой с запятой, дробные числа в формуле пишите с точкой.', functions: 'Функции',
+        help: 'Как писать формулу', helpText: 'Столбцы пишутся по названию, название с пробелами — в квадратных скобках: [масса тела]. Второе значение после запятой — условие: считаются только подходящие строки. Сравнения: = != < > <= >=, связки: and, or, not. Пустые ячейки, NA и «-» пропускаются. Аргументы разделяйте запятой или точкой с запятой, дробные числа в формуле пишите с точкой.', functions: 'Функции', tests: 'Критерии дают двусторонние p-значения. welch_p(значение, группа = "A", группа = "B"): две группы, дисперсии могут различаться. paired_p(до, после): одни и те же люди дважды. corr_p(x, y): корреляция. chi2_p(a, b): два столбца с категориями, без поправки Йейтса; ненадёжно, если ожидаемые частоты меньше 5. slope(y, x) и intercept(y, x): наклон и сдвиг прямой. ci95(x): половина 95% интервала среднего. С _t или без _p получится сама статистика.',
         result: 'Результат', used: (name: string, rows: number, missing: number) => `${name}: строк ${rows}${missing ? `, без значения ${missing}` : ''}`,
         agrees: 'Совпадает с числом в тексте', differs: 'Не совпадает с числом в тексте', nothing: 'Нет числа для сравнения', save: 'Сохранить', saveNext: (n: number) => `Сохранить как версию ${n}`, cancel: 'Отмена', leave: 'Закрыть и не сохранять?', leaveYes: 'Закрыть',
         version: 'Версия', by: 'автор', edit: 'Новая версия', earlier: 'Прежние версии', takeData: 'Скачать данные', show: 'Данные', first: (n: number) => `Первые ${n} строк`,
         repeat: 'Пересчитать', same: 'Результат тот же.', notSame: (x: string) => `Результат другой: ${x}`, repeated: 'Пересчитали', nobody: 'Никто другой ещё не пересчитывал.', own: 'Записывается пересчёт другого участника, а не автора.',
         means: 'Пересчёт показывает, что эта формула на этих данных даёт это число. Верно ли выбраны формула и данные, решают люди.', engine: 'С сохранения этой версии правила расчёта изменились.',
         changed: 'Сохранённой таблицы нет, или она не та, по которой считали', remove: 'Удалить', sure: 'Удалить этот расчёт со всеми версиями и данными? Вернуть его будет нельзя.',
-        problems: { syntax: 'Формула обрывается или в ней лишний знак', unknown: 'Нет такого столбца или функции', notNumber: 'Это не число', noRows: 'Слишком мало строк со значениями', column: 'Укажите, что взять от столбца, например mean(…)', arguments: 'Не то число или значение аргументов', notFinite: 'Результата нет, например из-за деления на ноль', table: 'Два столбца названы одинаково', type: 'Условие и значение перепутаны местами' }
+        problems: { syntax: 'Формула обрывается или в ней лишний знак', unknown: 'Нет такого столбца или функции', notNumber: 'Это не число', noRows: 'Слишком мало строк со значениями', column: 'Укажите, что взять от столбца, например mean(…)', arguments: 'Не то число или значение аргументов', notFinite: 'Результата нет, например из-за деления на ноль', table: 'Два столбца названы одинаково', type: 'Условие и значение перепутаны местами', groups: 'Строка попала в обе группы' }
     },
     kk: {
         heading: 'Есептеулерді тексеру', button: 'Есептеулер', close: 'Жабу', back: 'Барлық есептеу', create: 'Жаңа есептеу', empty: 'Әзірге есептеу жоқ.', open: 'Ашу', failed: 'Орындалмады',
         hint: 'Мәтіндегі сан дерегімен және формуласымен бірге. Тақтаның кез келген қатысушысы қайта есептей алады. ЖИ қатыспайды: формула тұрақты ережемен есептеледі. Түзету жаңа нұсқа болып сақталады, бұрынғылары қалады.',
         title: 'Не есептейміз', titleEg: 'A тобындағы орташа өсім, 2-кесте', stated: 'Мәтіндегі сан', statedEg: '4,33 немесе 42%', formula: 'Формула', note: 'Ескертпе: дерек қайдан, бет, өлшем бірлігі',
-        data: 'Деректер', file: 'Файлдан кесте (CSV немесе TSV)', paste: 'немесе тақырыптарымен бірге қойыңыз, мысалы Excel-ден', drop: 'Деректі алып тастау', big: 'Кесте 900 КБ-тан үлкен.', rows: (n: number) => `жол: ${n}`,
+        data: 'Деректер', file: 'Файлдан кесте (Excel .xlsx, бірінші парақ, не CSV)', paste: 'немесе тақырыптарымен бірге қойыңыз, мысалы Excel-ден', drop: 'Деректі алып тастау', big: 'Кесте 900 КБ-тан үлкен.', xls: 'Ескі .xls пішімі оқылмайды. Кестені .xlsx не CSV етіп сақтаңыз.', broken: 'Бұл Excel файлын оқу мүмкін болмады. Кестені CSV етіп сақтаңыз.', rows: (n: number) => `жол: ${n}`,
         column: 'Баған', numbers: 'сан', missing: 'бос', other: 'мәтін', range: 'бастап–дейін', doubt: (n: number, eg: string) => `«${eg}» сияқты мәндер: ${n}. Үтір ондық бөлгіш деп оқылды. Мыңдықты бөлсе, оны алып тастаңыз.`,
-        help: 'Формуланы қалай жазу керек', helpText: 'Бағандар атауымен жазылады, бос орны бар атау тік жақшаға алынады: [дене салмағы]. Үтірден кейінгі екінші мән — шарт: тек сәйкес жолдар есептеледі. Салыстыру: = != < > <= >=, байланыстыру: and, or, not. Бос ұяшықтар, NA және «-» өткізіледі. Аргументтерді үтірмен не нүктелі үтірмен бөліңіз, формулада бөлшек санды нүктемен жазыңыз.', functions: 'Функциялар',
+        help: 'Формуланы қалай жазу керек', helpText: 'Бағандар атауымен жазылады, бос орны бар атау тік жақшаға алынады: [дене салмағы]. Үтірден кейінгі екінші мән — шарт: тек сәйкес жолдар есептеледі. Салыстыру: = != < > <= >=, байланыстыру: and, or, not. Бос ұяшықтар, NA және «-» өткізіледі. Аргументтерді үтірмен не нүктелі үтірмен бөліңіз, формулада бөлшек санды нүктемен жазыңыз.', functions: 'Функциялар', tests: 'Критерийлер екі жақты p-мәнін береді. welch_p(мән, топ = "A", топ = "B"): екі топ, дисперсиялары әртүрлі болуы мүмкін. paired_p(дейін, кейін): бір адамдар екі рет. corr_p(x, y): корреляция. chi2_p(a, b): санаттары бар екі баған, Йейтс түзетуінсіз; күтілетін жиілік 5-тен аз болса, сенімсіз. slope(y, x) және intercept(y, x): түзудің көлбеуі мен ығысуы. ci95(x): орташаның 95% аралығының жартысы. _t қосылса не _p болмаса, статистиканың өзі шығады.',
         result: 'Нәтиже', used: (name: string, rows: number, missing: number) => `${name}: ${rows} жол${missing ? `, мәнсіз ${missing}` : ''}`,
         agrees: 'Мәтіндегі санмен сәйкес', differs: 'Мәтіндегі санмен сәйкес емес', nothing: 'Салыстыратын сан жоқ', save: 'Сақтау', saveNext: (n: number) => `${n}-нұсқа етіп сақтау`, cancel: 'Бас тарту', leave: 'Сақтамай жабу керек пе?', leaveYes: 'Жабу',
         version: 'Нұсқа', by: 'авторы', edit: 'Жаңа нұсқа', earlier: 'Бұрынғы нұсқалар', takeData: 'Деректі жүктеу', show: 'Деректер', first: (n: number) => `Алғашқы ${n} жол`,
         repeat: 'Қайта есептеу', same: 'Нәтиже бірдей.', notSame: (x: string) => `Нәтиже басқа: ${x}`, repeated: 'Қайта есептегендер', nobody: 'Басқа ешкім әлі қайта есептеген жоқ.', own: 'Автордың емес, басқа қатысушының қайта есептеуі жазылады.',
         means: 'Қайта есептеу осы формула осы деректе осы санды беретінін көрсетеді. Формула мен деректің дұрыс таңдалғанын адамдар шешеді.', engine: 'Бұл нұсқа сақталғаннан бері есептеу ережесі өзгерді.',
         changed: 'Сақталған кесте жоқ немесе есептелген кесте емес', remove: 'Жою', sure: 'Бұл есептеуді барлық нұсқасымен және дерегімен жою керек пе? Қайтару мүмкін емес.',
-        problems: { syntax: 'Формула үзілген немесе артық таңба бар', unknown: 'Мұндай баған не функция жоқ', notNumber: 'Бұл сан емес', noRows: 'Мәні бар жол тым аз', column: 'Бағаннан не алу керегін көрсетіңіз, мысалы mean(…)', arguments: 'Аргументтердің саны не мәні дұрыс емес', notFinite: 'Нәтиже жоқ, мысалы нөлге бөлу', table: 'Екі бағанның атауы бірдей', type: 'Шарт пен мәннің орны ауысқан' }
+        problems: { syntax: 'Формула үзілген немесе артық таңба бар', unknown: 'Мұндай баған не функция жоқ', notNumber: 'Бұл сан емес', noRows: 'Мәні бар жол тым аз', column: 'Бағаннан не алу керегін көрсетіңіз, мысалы mean(…)', arguments: 'Аргументтердің саны не мәні дұрыс емес', notFinite: 'Нәтиже жоқ, мысалы нөлге бөлу', table: 'Екі бағанның атауы бірдей', type: 'Шарт пен мәннің орны ауысқан', groups: 'Жол екі топқа да кірді' }
     }
 };
 type Words = typeof TEXT.ru;
 const wordsOf = (language?: string): Words => TEXT[language as keyof typeof TEXT] ?? TEXT.ru;
+export const tableProblem = (language: string | undefined, e: TableFileError): string => wordsOf(language)[e.problem];
 export const calculationsButton = (language?: string): string => wordsOf(language).button;
 
 const plain = 'px-3 py-2 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-40';
 const main = 'px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-500 disabled:opacity-40';
 const field = 'w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm text-slate-200';
-const EXAMPLES = ['mean(after - before, group = "A")', 'sd(weight) / mean(weight) * 100', 'count(age >= 18 and sex = "f") / count()', '(mean(x, g = 1) - mean(x, g = 2)) / sd(x)'];
+const EXAMPLES = ['mean(after - before, group = "A")', 'sd(weight) / mean(weight) * 100', 'count(age >= 18 and sex = "f") / count()', 'welch_p(score, group = "A", group = "B")'];
 const SHOWN_ROWS = 20;
 
 const shown = (x: number): string => String(Number(x.toPrecision(10)));
 const say = (t: Words, e: unknown): string => e instanceof CalcError
-    ? `${t.problems[e.problem as CalcProblem]}${e.detail ? `: ${e.detail}` : ''}` : `${t.failed}: ${e instanceof Error ? e.message : e}`;
+    ? `${t.problems[e.problem as CalcProblem]}${e.detail ? `: ${e.detail}` : ''}` : e instanceof TableFileError ? t[e.problem] : `${t.failed}: ${e instanceof Error ? e.message : e}`;
 
 const Agreement: React.FC<{ t: Words, stated: string, value: number }> = ({ t, stated, value }) => {
     const same = agrees(stated, value);
@@ -137,7 +138,7 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
     const read = async (file?: File) => {
         if (!file) return;
         if (file.size > MAX_DATA_BYTES * 2) { setError(t.big); return; }
-        try { put(decodeText(await file.arrayBuffer()).replace(/^\ufeff/, ''), file.name.slice(0, 120)); } catch (e) { setError(say(t, e)); }
+        try { const { text, name } = await readTableFile(file); put(text, name.slice(0, 120)); } catch (e) { setError(say(t, e)); }
     };
 
     const table = useMemo(() => { try { return { ...tableOf(data.text), problem: '' }; } catch (e) { return { columns: [], rows: [], problem: say(t, e) }; } }, [data.text]);
@@ -169,7 +170,7 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
                     </>
                 ) : (
                     <>
-                        <label className="block">{t.file}<input type="file" accept=".csv,.tsv,.txt" className="block mt-1 max-w-full" onChange={e => { read(e.target.files?.[0]); e.target.value = ''; }} /></label>
+                        <label className="block">{t.file}<input type="file" accept=".xlsx,.xls,.csv,.tsv,.txt" className="block mt-1 max-w-full" onChange={e => { read(e.target.files?.[0]); e.target.value = ''; }} /></label>
                         <label className="block">{t.paste}<textarea rows={3} value={typed} onChange={e => setTyped(e.target.value)} onBlur={() => { if (typed.trim()) put(typed.trimEnd(), ''); }}
                             onPaste={e => { if (typed) return; e.preventDefault(); put(e.clipboardData.getData('text/plain').trimEnd(), ''); }} className={`${field} mt-1`} /></label>
                     </>
@@ -179,6 +180,7 @@ const Edit: React.FC<Shared & { versions?: CalcVersion[], onDirty: (dirty: boole
             <details className="text-slate-400"><summary className="cursor-pointer">{t.help}</summary>
                 <p className="mt-1 leading-relaxed">{t.helpText}</p>
                 <p className="mt-1 leading-relaxed">{t.functions}: {FUNCTIONS.join(', ')}</p>
+                <p className="mt-1 leading-relaxed">{t.tests}</p>
                 <ul className="mt-1 font-mono text-slate-300 break-words">{EXAMPLES.map(x => <li key={x}>{x}</li>)}</ul>
             </details>
             {work.problem && <p role="status" className="text-amber-300 break-words">{work.problem}</p>}

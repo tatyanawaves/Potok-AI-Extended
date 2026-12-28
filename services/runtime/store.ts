@@ -2,6 +2,7 @@ import type { McpClient } from '../mcp';
 import { BoardMessage } from '../../types';
 import { ChannelSummary, MemoryNote } from '../memoryCore';
 import { KnowledgeChunk } from '../knowledgeCore';
+import type { BoardResearch } from '../researchCore';
 
 /**
  * Everything the agent runtime needs from storage.
@@ -28,6 +29,8 @@ export interface AgentStore {
     /** The board's knowledge base passages (services/knowledgeCore); absent: none. */
     loadKnowledge?(boardId: string): Promise<KnowledgeChunk[]>;
     setChunkEmbedding?(boardId: string, chunkId: string, embedding: string, model: string): Promise<void>;
+    /** The board's library of papers and its decisions; absent: the tool for them is not offered. */
+    loadResearch?(boardId: string): Promise<BoardResearch>;
     /** Tool servers, reached as this run's own user. One client per run. */
     readonly mcp: McpClient;
     /** A board attachment's contents as text, read with the user's own access. */

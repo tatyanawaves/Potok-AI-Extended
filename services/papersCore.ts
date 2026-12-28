@@ -1,6 +1,8 @@
+import { readTable } from './labelingCore';
+
 /**
- * The board's library of papers: reading DOIs, BibTeX, RIS and CSL JSON
- * (what Zotero, Mendeley and publishers export), and telling two records of
+ * The board's library of papers: reading DOIs, BibTeX, RIS, CSL JSON, PubMed
+ * and CSV (what Zotero, Mendeley and publishers export), and telling two records of
  * one paper. Pure; storage is in ./papers.
  */
 
@@ -68,7 +70,9 @@ export const cleanPaper = (raw: { [K in keyof PaperData]?: unknown }): PaperData
     const year = yearOf(raw.year), url = webUrl(raw.url);
     return {
         title,
-        authors: (Array.isArray(raw.authors) ? raw.authors : []).map(a => text(a, 200)).filter(Boolean).slice(0, 50),
+        authors: (Array.isArray(raw.authors) ? raw.authors : []).map(a => text(a, 200)
+            // Embase and Scopus write "Adler D.G.", with no comma.
+            .replace(/^(\p{Lu}[^,.]+) ((?:\p{Lu}\p{Ll}?\.[ -]?)+)$/u, '$1, $2')).filter(Boolean).slice(0, 50),
         ...(year ? { year } : {}), ...(venue ? { venue } : {}), ...(doi ? { doi } : {}),
         ...(url ? { url } : {}), ...(abstract ? { abstract } : {})
     };
@@ -220,7 +224,8 @@ export const parseRis = (text: string): PaperData[] => {
     const papers: PaperData[] = [];
     let f: Record<string, string[]> = {};
     let last = '';
-    for (const line of text.split(/\r?\n/)) {
+    // A file may end without the last record's "ER".
+    for (const line of [...text.split(/\r?\n/), 'ER  - ']) {
         const m = line.match(/^\uFEFF?([A-Z][A-Z0-9])  ?-(?: (.*))?$/);
         if (!m) { if (last && line.trim()) f[last][f[last].length - 1] += ` ${line.trim()}`; continue; }
         if (m[1] === 'ER') {
@@ -253,6 +258,34 @@ export const parsePubmed = (text: string): PaperData[] => text.split(/\r?\n\s*\r
     return paper ? [paper] : [];
 });
 
+const COLUMNS: Record<string, RegExp> = {
+    title: /^(ti|(article |document )?title)$/, authors: /^(au|authors?|author names?|authors?\(s\))$/,
+    year: /^(py|year|(publication|pub) year|year of publication|publication date|date)$/,
+    venue: /^(so|source title|publication title|journal\/book|journal( title)?|source|container title)$/,
+    doi: /^(di|doi)$/, url: /^(url|link|open url link)$/, abstract: /^(ab|abstract( note)?)$/
+};
+
+/** A table with a heading row, as Scopus, Embase, PubMed, Web of Science and Zotero save it. */
+export const parsePaperTable = (text: string): PaperData[] => {
+    const [head = [], ...rows] = readTable(text);
+    const names = head.map(h => h.toLowerCase().trim());
+    const at = Object.fromEntries(Object.entries(COLUMNS).map(([key, name]) => [key, names.findIndex(n => name.test(n))]));
+    if (at.title < 0) return [];
+    return rows.flatMap(row => {
+        const get = (key: string) => at[key] < 0 ? undefined : row[at[key]];
+        const names = get('authors') ?? '';
+        const byComma = names.split(/,\s*/);
+        const paper = cleanPaper({
+            title: get('title'), year: get('year') || get('venue')?.match(/\((\d{4})\)/)?.[1], doi: get('doi'), url: get('url'), abstract: get('abstract'),
+            // "Endoscopic Ultrasound (2014) 3:3 (152-160). Date of…"
+            venue: get('venue')?.replace(/\s*\(\d{4}\).*$/s, ''),
+            // Commas part people only where each piece is a whole name: "Liu R., Adler D.G."
+            authors: names.includes(';') || !byComma.every(n => /\S\s+\p{Lu}/u.test(n)) ? names.split(/;\s*/) : byComma
+        });
+        return paper ? [paper] : [];
+    });
+};
+
 /** Reads an exported library, telling the format by what is inside. */
 export const parseLibrary = (text: string): PaperData[] => {
     const body = text.replace(/^\uFEFF/, '').trim();
@@ -263,7 +296,20 @@ export const parseLibrary = (text: string): PaperData[] => {
         } catch { return []; }
     }
     if (/^PMID *- /m.test(body)) return parsePubmed(body);
-    return /^TY  ?-/m.test(body) ? parseRis(body) : parseBibtex(body);
+    if (/^TY  ?-/m.test(body)) return parseRis(body);
+    return /^\s*@\s*[a-zA-Z]+\s*[{(]/m.test(body) ? parseBibtex(body) : parsePaperTable(body);
+};
+
+/** How many records of the file were left out for having no title; said, so that the counts add up. */
+export const skippedIn = (text: string, papers: PaperData[]): number => {
+    const body = text.replace(/^\uFEFF/, '').trim();
+    const count = (pattern: RegExp) => (body.match(pattern) ?? []).length;
+    let total: number;
+    if (/^[[{]/.test(body)) {
+        try { const data = JSON.parse(body); total = (Array.isArray(data) ? data : data.items ?? [data]).length; } catch { total = 0; }
+    } else total = count(/^PMID *- /gm) || count(/^TY  ?-/gm) || count(/^\s*@\s*(?!(?:comment|preamble|string)\b)[a-zA-Z]+\s*[{(]/gim)
+        || (papers.length ? readTable(body).length - 1 : 0);
+    return Math.max(0, total - papers.length);
 };
 
 const toLatex = (text: string): string => text.replace(/[\\{}]/g, '').replace(/([&%$#_])/g, '\\$1');

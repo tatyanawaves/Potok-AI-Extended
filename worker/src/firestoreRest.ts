@@ -15,6 +15,8 @@ import type { SignedFields } from '../../services/botSignature';
 import type { AgentStore } from '../../services/runtime/store';
 import type { BoardMessage } from '../../types';
 import { EMPTY_SUMMARY, type ChannelSummary, type MemoryNote } from '../../services/memoryCore';
+import type { Paper } from '../../services/papersCore';
+import type { DecisionVersion } from '../../services/decisionsCore';
 import { parseMentions } from '../../services/mentions';
 import { MAX_BOARD_CHUNKS, type KnowledgeChunk } from '../../services/knowledgeCore';
 
@@ -283,6 +285,15 @@ export const restAgentStore = (
             const chunks = rows.map(r => ({ id: r.id, ...r.data }) as KnowledgeChunk);
             knowledgeCache = { boardId, at: Date.now(), chunks };
             return chunks;
+        },
+
+        async loadResearch(boardId) {
+            const [papers, decisions] = await Promise.all(['papers', 'decisions'].map(collectionId =>
+                rest.query(`boards/${boardId}`, { from: [{ collectionId }], limit: 1000 })));
+            return {
+                papers: papers.map(r => ({ ...r.data, id: r.id }) as Paper),
+                decisions: decisions.map(r => ({ ...r.data, at: new Date(r.data.at as any).getTime() }) as DecisionVersion)
+            };
         },
 
         async setChunkEmbedding(boardId, chunkId, embedding, model) {

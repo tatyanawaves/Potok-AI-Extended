@@ -8,6 +8,8 @@ import { isAuthentic } from './serverReplies';
 import { McpClient, sameHttpOrigin } from './mcp';
 import { readMcpTokens } from './mcpCredentials';
 import { ChannelSummary, EMPTY_SUMMARY, MemoryNote } from './memoryCore';
+import type { Paper } from './papersCore';
+import type { DecisionVersion } from './decisionsCore';
 import { AgentStore } from './runtime/store';
 import { KnowledgeChunk, MAX_BOARD_CHUNKS } from './knowledgeCore';
 
@@ -112,6 +114,16 @@ export const firestoreStore = (): AgentStore => ({
         const chunks = snap.docs.map(d => ({ id: d.id, ...d.data() }) as KnowledgeChunk);
         knowledgeCache.set(boardId, { at: Date.now(), chunks });
         return chunks;
+    },
+
+    async loadResearch(boardId) {
+        const [papers, decisions] = await Promise.all([
+            getDocs(query(collection(db, 'boards', boardId, 'papers'), limit(600))), getDocs(collection(db, 'boards', boardId, 'decisions'))
+        ]);
+        return {
+            papers: papers.docs.map(d => ({ ...d.data(), id: d.id }) as Paper),
+            decisions: decisions.docs.map(d => ({ ...d.data(), at: d.data().at?.toMillis?.() ?? Date.now() }) as DecisionVersion)
+        };
     },
 
     async setChunkEmbedding(boardId, chunkId, embedding, model) {

@@ -563,6 +563,13 @@ service cloud.firestore {
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
                       && request.resource.data.done == resource.data.done.concat([request.auth.uid])
                       && mine().size() == resource.data.count && !(-1 in mine());
+        // Several papers can describe one study; the number is for the diagram.
+        allow update: if isBoardMember(boardId) && boardOpen(boardId) && 'screen' in resource.data && resource.data.screen.stage == 2
+                      && (isBoardOwner(boardId) || resource.data.createdBy == request.auth.uid || request.auth.uid in resource.data.raters)
+                      && resource.data.done.hasAll(resource.data.raters)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studies'])
+                      && (!('studies' in request.resource.data) || (request.resource.data.studies is int
+                          && request.resource.data.studies >= 0 && request.resource.data.studies <= resource.data.count));
         // The next stage begins from this one's outcome, which is final from then on.
         allow update: if isBoardMember(boardId) && boardOpen(boardId) && 'screen' in resource.data && !('next' in resource.data)
                       && (isBoardOwner(boardId) || resource.data.createdBy == request.auth.uid)

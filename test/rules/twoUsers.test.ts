@@ -285,6 +285,19 @@ describe('knowledge base', () => {
     });
 });
 
+describe('library and decisions for bots', () => {
+    it('are read as the member who runs the bot, and by no one else', async () => {
+        await env.withSecurityRulesDisabled(async c => {
+            await setDoc(doc(c.firestore(), 'boards/b1/papers/p'), { title: 'Sleep', authors: [], note: 'n', createdAt: 1 });
+            await setDoc(doc(c.firestore(), 'boards/b1/decisions/e_1'), { entry: 'e', version: 1, decision: 'd', reason: '', hypothesis: '', method: '', withdrawn: false, byName: 'A', at: new Date(1e12) });
+        });
+        const found = await storeFor('bob').loadResearch!('b1');
+        expect(found.papers).toMatchObject([{ id: 'p', title: 'Sleep' }]);
+        expect(found.decisions).toMatchObject([{ decision: 'd', at: 1e12 }]);
+        await expect(storeFor('mallory').loadResearch!('b1')).rejects.toThrow();
+    });
+});
+
 describe('calculations', () => {
     it('keeps versions as they are, and lets others add only their own check', async () => {
         const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
@@ -503,6 +516,25 @@ describe('blind labelling', () => {
         await assertSucceeds(begin('bob'));
         await assertFails(final('carol', 1));
         await assertFails(begin('bob'));
+    });
+
+    it('takes the number of studies only for a finished second stage', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { deleteField, updateDoc } = await import('firebase/firestore');
+        const put = (stage: number, done: string[]) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), at), {
+            title: 'T', instructions: '', categories: ['in', 'out'], count: 3, raters: ['alice', 'bob'], raterNames: ['A', 'B'], done, createdBy: 'bob', createdByName: 'X', createdAt: 1,
+            screen: { stage, judge: '', judgeName: '', sources: [], duplicates: 0, reasons: ['r'] }
+        }) as Promise<void>);
+        const say = (studies: unknown, more = {}) => updateDoc(doc(as('bob'), at), { studies, ...more } as any);
+        await put(1, ['alice', 'bob']);
+        await assertFails(say(2));
+        await put(2, ['alice']);
+        await assertFails(say(2));
+        await put(2, ['alice', 'bob']);
+        for (const wrong of [4, -1, '2']) await assertFails(say(wrong));
+        await assertFails(say(2, { title: 'x' }));
+        await assertSucceeds(say(2));
+        await assertSucceeds(say(deleteField()));
     });
 
     it('holds a review of 2000 papers with abstracts', async () => {

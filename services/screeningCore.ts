@@ -102,6 +102,8 @@ export interface Flow {
     assessed: number | null;
     reasons: { name: string, count: number }[] | null;
     included: number | null;
+    /** Studies the included papers describe, when someone has said it. */
+    studies?: number;
 }
 
 /** A stage counts once every record in it is settled. */
@@ -120,7 +122,7 @@ export const flowOf = (set: ScreenSet, first: StageResult | null, second: StageR
     };
 };
 
-export type FlowWords = Record<'identified' | 'removed' | 'duplicates' | 'screened' | 'excluded' | 'sought' | 'noText' | 'assessed' | 'excludedText' | 'included', string>;
+export type FlowWords = Record<'identified' | 'removed' | 'duplicates' | 'screened' | 'excluded' | 'sought' | 'noText' | 'assessed' | 'excludedText' | 'included' | 'studies', string>;
 
 const wrap = (text: string, width: number): string[] => {
     const lines = [''];
@@ -143,7 +145,7 @@ export const prismaSvg = (flow: Flow, words: FlowWords): string => {
         [[line(words.sought, flow.sought)], [line(words.noText, flow.noText)]],
         [[line(words.assessed, flow.assessed)], [line(words.excludedText, flow.reasons && flow.reasons.reduce((sum, r) => sum + r.count, 0)),
             ...(flow.reasons ?? []).filter(r => r.count).map(r => `– ${line(r.name, r.count)}`)]],
-        [[line(words.included, flow.included)], null]
+        [[...(flow.studies === undefined ? [] : [line(words.studies, flow.studies)]), line(words.included, flow.included)], null]
     ];
     const LEFT = 20, RIGHT = 410, WIDTH = 330, STEP = 18, PAD = 12, GAP = 34;
     const box = (x: number, y: number, h: number, lines: string[]) =>

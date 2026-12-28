@@ -13,7 +13,7 @@ import { useConfirm } from '../Confirm';
 
 const TEXT = {
     en: {
-        heading: 'Decision log', close: 'Close', hint: 'Entries are not rewritten: each change becomes a new version, dated by the server. Earlier versions stay readable.',
+        heading: 'Decision log', close: 'Close', hint: 'Entries are not rewritten: each change becomes a new version, dated by the server. Earlier versions stay readable. The board’s bots can find decisions here.',
         create: 'New entry', find: 'Find in the discussion', stop: 'Stop', finding: 'Reading the discussion…',
         sends: (n: number, channel: string, host: string, model: string) => `The last ${n} messages of #${channel} will go to your AI provider: ${host}, model ${model}. You check every draft before it is saved.`,
         send: 'Send', cancel: 'Cancel', nothing: 'The model found no decisions in these messages.', unreadable: 'The model did not answer in the required form. Try another model.',
@@ -25,7 +25,7 @@ const TEXT = {
         conflict: 'Someone has just saved a newer version. Your text is still here: copy what you need, then open the entry again.', failed: 'It did not work', search: 'Search', limited: `The latest ${MAX_SHOWN} versions are shown; the board archive has them all.`, language: 'English'
     },
     ru: {
-        heading: 'Журнал решений', close: 'Закрыть', hint: 'Записи не переписываются: каждая правка становится новой версией, дату ставит сервер. Прежние версии можно прочитать.',
+        heading: 'Журнал решений', close: 'Закрыть', hint: 'Записи не переписываются: каждая правка становится новой версией, дату ставит сервер. Прежние версии можно прочитать. Боты доски могут находить здесь решения.',
         create: 'Новая запись', find: 'Найти в обсуждении', stop: 'Остановить', finding: 'Читаю обсуждение…',
         sends: (n: number, channel: string, host: string, model: string) => `Последние сообщения канала #${channel} (${n}) уйдут вашему ИИ-провайдеру: ${host}, модель ${model}. Каждый черновик вы проверите до сохранения.`,
         send: 'Отправить', cancel: 'Отмена', nothing: 'Модель не нашла решений в этих сообщениях.', unreadable: 'Модель ответила не в том виде. Попробуйте другую модель.',
@@ -37,7 +37,7 @@ const TEXT = {
         conflict: 'Кто-то только что сохранил новую версию. Ваш текст остался здесь: скопируйте нужное и откройте запись заново.', failed: 'Не получилось', search: 'Поиск', limited: `Показаны последние ${MAX_SHOWN} версий, все есть в архиве доски.`, language: 'Russian'
     },
     kk: {
-        heading: 'Шешімдер журналы', close: 'Жабу', hint: 'Жазбалар қайта жазылмайды: әр өзгеріс жаңа нұсқа болады, күнін сервер қояды. Бұрынғы нұсқаларды оқуға болады.',
+        heading: 'Шешімдер журналы', close: 'Жабу', hint: 'Жазбалар қайта жазылмайды: әр өзгеріс жаңа нұсқа болады, күнін сервер қояды. Бұрынғы нұсқаларды оқуға болады. Тақта боттары осындағы шешімдерді таба алады.',
         create: 'Жаңа жазба', find: 'Талқылаудан табу', stop: 'Тоқтату', finding: 'Талқылауды оқып жатырмын…',
         sends: (n: number, channel: string, host: string, model: string) => `#${channel} арнасының соңғы хабарламалары (${n}) AI провайдеріңізге жіберіледі: ${host}, модель ${model}. Әр жобаны сақтамас бұрын өзіңіз тексересіз.`,
         send: 'Жіберу', cancel: 'Бас тарту', nothing: 'Модель бұл хабарламалардан шешім таппады.', unreadable: 'Модель керекті түрде жауап бермеді. Басқа модельді қолданып көріңіз.',

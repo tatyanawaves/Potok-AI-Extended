@@ -3,7 +3,7 @@ import { parseLibrary, withoutDuplicates, type PaperData } from '../services/pap
 import { flowOf, inParts, joinParts, mergeRecords, prismaSvg, resultOf, screenCsv, type ScreenSet } from '../services/screeningCore';
 
 const p = (title: string, more: Partial<PaperData> = {}): PaperData => ({ title, authors: [], ...more });
-const words = Object.fromEntries(['identified', 'removed', 'duplicates', 'screened', 'excluded', 'sought', 'noText', 'assessed', 'excludedText', 'included'].map(k => [k, k])) as any;
+const words = Object.fromEntries(['identified', 'removed', 'duplicates', 'screened', 'excluded', 'sought', 'noText', 'assessed', 'excludedText', 'included', 'studies'].map(k => [k, k])) as any;
 const set = { count: 4, categories: ['in', 'out'], raterNames: ['A', 'B'],
     screen: { stage: 1, judge: '', judgeName: '', sources: [{ name: 'Pub<Med>', count: 4 }, { name: 'Scopus', count: 2 }], duplicates: 2, reasons: ['topic', 'design'] } } as unknown as ScreenSet;
 
@@ -63,6 +63,8 @@ describe('screening', () => {
         for (const text of ['identified: 6', 'Pub&#60;Med&#62;: 4', 'duplicates: 2', 'sought: 3', 'design: 1', 'included: 1']) expect(svg).toContain(text);
         expect(svg).not.toContain('topic');
         expect(prismaSvg(flowOf(set, null, null), words)).toContain('included: …');
+        expect(svg).not.toContain('studies');
+        expect(prismaSvg({ ...flow, studies: 1 }, words)).toContain('studies: 1');
     });
 
     it('exports decisions', () => {

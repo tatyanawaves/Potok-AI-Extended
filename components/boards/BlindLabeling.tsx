@@ -4,12 +4,14 @@ import { AISettings, Board } from '../../types';
 import { auth } from '../../services/firebase';
 import { isBot } from '../../services/mentions';
 import {
-    Labeling, MAX_CATEGORIES, MAX_CATEGORY_CHARS, MAX_ITEMS, MAX_ITEM_CHARS, NONE, agreementOf, categoriesOf, decodeText, isOpen, linesOf, problemWith, readTable, toCsv
+    Labeling, MAX_CATEGORIES, MAX_CATEGORY_CHARS, MAX_ITEMS, MAX_ITEM_CHARS, NONE, agreementOf, categoriesOf, isOpen, linesOf, problemWith, readTable, toCsv
 } from '../../services/labelingCore';
 import {
     createLabeling, deleteLabeling, finishLabeling, loadItems, saveLabels, settle, subscribeToLabelings, subscribeToLabels, subscribeToSettled
 } from '../../services/labeling';
 import { safeName } from '../../services/boardExportCore';
+import { TableFileError, readTableFile } from '../../services/tableFile';
+import { tableProblem } from './Calculations';
 import { useConfirm } from '../Confirm';
 
 /** Blind labelling of texts by two people, and how far they agree. */
@@ -20,7 +22,7 @@ const TEXT = {
         create: 'New set', empty: 'No sets yet.', texts: (n: number) => `texts: ${n}`, by: 'made by', working: 'labelling', finished: 'finished', open: 'Results', label: 'Label', wait: 'Waiting for the other person', remove: 'Delete',
         sure: 'Delete this set with all its labels? This cannot be undone.', leave: 'Close without saving the new set?', leaveYes: 'Close',
         title: 'Name', instructions: 'Rules for labelling: what belongs where', categories: `Categories, one per line, from 2 to ${MAX_CATEGORIES}`, items: `Texts, one per line, up to ${MAX_ITEMS}`,
-        file: 'Take from a CSV or TXT file', column: 'Column with the text', header: 'The first row is a heading', who: 'Who labels', choose: 'choose', cancel: 'Cancel',
+        file: 'Take from an Excel (.xlsx, first sheet), CSV or TXT file', column: 'Column with the text', header: 'The first row is a heading', who: 'Who labels', choose: 'choose', cancel: 'Cancel',
         ready: (n: number) => `Texts: ${n}.`, problem: { none: 'Add texts.', many: `There can be at most ${MAX_ITEMS} texts.`, long: `A text can have at most ${MAX_ITEM_CHARS} characters.`, big: 'Too much text for one set: split it.' },
         fixed: 'Texts, categories and people cannot be changed later.', two: 'The board needs at least two people.', make: 'Create',
         progress: (n: number, all: number) => `Labelled ${n} of ${all}`, keys: 'Number keys choose a category, arrows move between texts.', prev: 'Back', next: 'Next', nextEmpty: 'Next unlabelled',
@@ -35,7 +37,7 @@ const TEXT = {
         create: 'Новый набор', empty: 'Наборов пока нет.', texts: (n: number) => `текстов: ${n}`, by: 'создал(а)', working: 'размечает', finished: 'готово', open: 'Результат', label: 'Размечать', wait: 'Ждём второго участника', remove: 'Удалить',
         sure: 'Удалить этот набор со всеми метками? Вернуть его будет нельзя.', leave: 'Закрыть и не сохранять новый набор?', leaveYes: 'Закрыть',
         title: 'Название', instructions: 'Правила разметки: что к чему относить', categories: `Категории, по одной в строке, от 2 до ${MAX_CATEGORIES}`, items: `Тексты, по одному в строке, до ${MAX_ITEMS}`,
-        file: 'Взять из файла CSV или TXT', column: 'Столбец с текстом', header: 'Первая строка — заголовок', who: 'Кто размечает', choose: 'выберите', cancel: 'Отмена',
+        file: 'Взять из файла Excel (.xlsx, первый лист), CSV или TXT', column: 'Столбец с текстом', header: 'Первая строка — заголовок', who: 'Кто размечает', choose: 'выберите', cancel: 'Отмена',
         ready: (n: number) => `Текстов: ${n}.`, problem: { none: 'Добавьте тексты.', many: `В наборе может быть не больше ${MAX_ITEMS} текстов.`, long: `В одном тексте может быть не больше ${MAX_ITEM_CHARS} знаков.`, big: 'Слишком много текста для одного набора: разделите его.' },
         fixed: 'Тексты, категории и участников потом изменить нельзя.', two: 'На доске должно быть хотя бы два человека.', make: 'Создать',
         progress: (n: number, all: number) => `Размечено ${n} из ${all}`, keys: 'Цифры выбирают категорию, стрелки листают тексты.', prev: 'Назад', next: 'Дальше', nextEmpty: 'К неразмеченному',
@@ -50,7 +52,7 @@ const TEXT = {
         create: 'Жаңа жинақ', empty: 'Әзірге жинақ жоқ.', texts: (n: number) => `мәтін: ${n}`, by: 'құрған', working: 'белгілеп жатыр', finished: 'дайын', open: 'Нәтиже', label: 'Белгілеу', wait: 'Екінші қатысушыны күтудеміз', remove: 'Жою',
         sure: 'Бұл жинақты барлық белгілерімен бірге жою керек пе? Қайтару мүмкін емес.', leave: 'Жаңа жинақты сақтамай жабу керек пе?', leaveYes: 'Жабу',
         title: 'Атауы', instructions: 'Белгілеу ережесі: ненің қайда жататыны', categories: `Санаттар, әр жолға біреуден, 2-ден ${MAX_CATEGORIES}-ға дейін`, items: `Мәтіндер, әр жолға біреуден, ең көбі ${MAX_ITEMS}`,
-        file: 'CSV немесе TXT файлынан алу', column: 'Мәтін бағаны', header: 'Бірінші жол — тақырып', who: 'Кім белгілейді', choose: 'таңдаңыз', cancel: 'Бас тарту',
+        file: 'Excel (.xlsx, бірінші парақ), CSV немесе TXT файлынан алу', column: 'Мәтін бағаны', header: 'Бірінші жол — тақырып', who: 'Кім белгілейді', choose: 'таңдаңыз', cancel: 'Бас тарту',
         ready: (n: number) => `Мәтін саны: ${n}.`, problem: { none: 'Мәтін қосыңыз.', many: `Жинақта ең көбі ${MAX_ITEMS} мәтін болады.`, long: `Бір мәтінде ең көбі ${MAX_ITEM_CHARS} таңба болады.`, big: 'Бір жинаққа мәтін тым көп: бөліңіз.' },
         fixed: 'Мәтіндерді, санаттарды және қатысушыларды кейін өзгертуге болмайды.', two: 'Тақтада кемінде екі адам болуы керек.', make: 'Құру',
         progress: (n: number, all: number) => `${all} мәтіннің ${n} белгіленді`, keys: 'Сандар санатты таңдайды, көрсеткілер мәтіндерді ауыстырады.', prev: 'Артқа', next: 'Әрі қарай', nextEmpty: 'Белгіленбегенге',
@@ -92,7 +94,7 @@ const NewSet: React.FC<PartProps & { board: Board, name: string, onDirty: (dirty
     const read = async (file: File | undefined) => {
         if (!file) return;
         try {
-            const text = decodeText(await file.arrayBuffer());
+            const { text } = await readTableFile(file);
             if (/\.txt$/i.test(file.name)) { setTable(null); setTyped(linesOf(text).join('\n')); return; }
             const rows = readTable(text);
             // Most likely the text is where the cells are longest.
@@ -133,7 +135,7 @@ const NewSet: React.FC<PartProps & { board: Board, name: string, onDirty: (dirty
             ) : (
                 <label className="block">{t.items}<textarea value={typed} onChange={e => setTyped(e.target.value)} rows={6} className={`${field} mt-1`} /></label>
             )}
-            <label className="block">{t.file}<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" onChange={e => { read(e.target.files?.[0]); e.target.value = ''; }} className="block mt-1 max-w-full" /></label>
+            <label className="block">{t.file}<input type="file" accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain" onChange={e => { read(e.target.files?.[0]); e.target.value = ''; }} className="block mt-1 max-w-full" /></label>
             <fieldset className="grid sm:grid-cols-2 gap-2">
                 <legend className="mb-1">{t.who}</legend>
                 {[0, 1].map(i => (
@@ -354,7 +356,8 @@ const BlindLabeling: React.FC<{ board: Board, settings: AISettings, onClose: () 
     const [view, setView] = useState<'list' | 'new' | { id: string }>('list');
     const [dirty, setDirty] = useState(false);
     const [error, setError] = useState('');
-    const say = useCallback((e: unknown) => setError(`${t.failed}: ${e instanceof Error ? e.message : e}`), [t]);
+    const say = useCallback((e: unknown) => setError(e instanceof TableFileError ? tableProblem(settings.language, e)
+        : `${t.failed}: ${e instanceof Error ? e.message : e}`), [t]);
 
     useEffect(() => subscribeToLabelings(boardId, all => setSets(all.filter(s => !s.screen)), say), [boardId]);
 

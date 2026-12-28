@@ -25,6 +25,8 @@ export interface Labeling {
     screen?: Screen;
     /** The stage begun from this one's outcome, which cannot change any more. */
     next?: string;
+    /** Of a finished second stage: how many studies the included papers describe. */
+    studies?: number;
 }
 
 export const MAX_ITEMS = 500;
@@ -77,7 +79,7 @@ export const readTable = (text: string): string[][] => {
 
 /** Text of a file; Excel on Russian Windows saves CSV as windows-1251. */
 export const decodeText = (bytes: ArrayBuffer): string => {
-    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes); }
     catch { return new TextDecoder('windows-1251').decode(bytes); }
 };
 
