@@ -7,7 +7,7 @@ import { embed } from './llm';
 import { packVector } from './memoryCore';
 import { semanticSearchOn } from './runtime/memory';
 import { forgetKnowledge } from './firestoreStore';
-import { KnowledgeDoc, MAX_BOARD_CHUNKS, chunkText, titleOf } from './knowledgeCore';
+import { KnowledgeDoc, MAX_BOARD_CHUNKS, chunkText, chunkPages, titleOf } from './knowledgeCore';
 
 /**
  * The board's knowledge base in Firestore: boards/{id}/knowledge holds one
@@ -27,12 +27,15 @@ export const subscribeToKnowledge = (boardId: string, callback: (docs: Knowledge
         () => callback([])
     );
 
-const textOf = async (file: File): Promise<string> => {
+/** The document's passages, with pages where the format has them, and its length. */
+const passagesOf = async (file: File): Promise<{ pieces: { text: string, page?: number }[], chars: number }> => {
     const binary = file.type === 'application/pdf' || /\.(pdf|docx)$/i.test(file.name);
-    if (!binary) return file.text();
+    const split = (text: string) => ({ pieces: chunkText(text).map(t => ({ text: t })), chars: text.length });
+    if (!binary) return split(await file.text());
     // pdfjs and mammoth are large; fetched only when a document is chosen.
     const { parseDocument } = await import('./documentParser');
-    return (await parseDocument(file)).text;
+    const { text, pages } = await parseDocument(file);
+    return pages ? { pieces: chunkPages(pages), chars: text.length } : split(text);
 };
 
 /** Adds a file to the board's knowledge base; resolves to how many passages it became. */
@@ -47,8 +50,7 @@ export const addToKnowledge = async (
     if (file.size > MAX_UPLOAD_BYTES) throw new Error(`Файл больше ${MAX_UPLOAD_BYTES / 1024 / 1024} МБ`);
 
     onProgress?.('читаю…');
-    const text = await textOf(file);
-    const pieces = chunkText(text);
+    const { pieces, chars } = await passagesOf(file);
     if (!pieces.length) throw new Error('В документе не нашлось текста');
 
     const chunksRef = collection(db, 'boards', boardId, 'kbChunks');
@@ -66,7 +68,7 @@ export const addToKnowledge = async (
             vectors = [];
             for (let i = 0; i < pieces.length; i += EMBED_BATCH) {
                 onProgress?.(`эмбеддинги ${i}/${pieces.length}…`);
-                vectors.push(...await embed(pieces.slice(i, i + EMBED_BATCH), settings));
+                vectors.push(...await embed(pieces.slice(i, i + EMBED_BATCH).map(p => p.text), settings));
             }
         } catch (error) {
             console.warn('[Knowledge] No vectors, words only:', error);
@@ -81,7 +83,8 @@ export const addToKnowledge = async (
     // A batch takes 500 writes; the meta document goes with the last one, so
     // a document is never listed with passages missing.
     const writes = pieces.map((piece, i) => ({ id: `${docRef.id}-${i + 1}`, data: {
-        docId: docRef.id, title, index: i + 1, text: piece,
+        docId: docRef.id, title, index: i + 1, text: piece.text,
+        ...(piece.page ? { page: piece.page } : {}),
         author: title, addedBy: uid, createdAt: now,
         ...(vectors[i] ? { embedding: packVector(vectors[i]!), embeddingModel: model } : {})
     } }));
@@ -90,7 +93,7 @@ export const addToKnowledge = async (
         for (const w of writes.slice(i, i + 450)) batch.set(doc(chunksRef, w.id), w.data);
         if (i + 450 >= writes.length) {
             batch.set(docRef, {
-                title, chunks: pieces.length, chars: text.length,
+                title, chunks: pieces.length, chars,
                 addedBy: uid, addedByName: (settings.agentName || 'User').slice(0, 60), createdAt: now
             });
         }

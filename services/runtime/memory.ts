@@ -179,6 +179,8 @@ export interface TurnMemory {
     notes: MemoryNote[];
     /** Passages from the board's knowledge base relevant to the request. */
     knowledge: KnowledgeChunk[];
+    /** The board has documents, but nothing in them matched. */
+    knowledgeMissed: boolean;
     /** Recent messages sent verbatim. */
     window: BoardMessage[];
     /** The newest message in the channel, if any. */
@@ -213,7 +215,10 @@ export const loadTurnMemory = async (
         findKnowledge(store, settings, boardId, query).catch(() => [])
     ]);
 
+    const knowledgeMissed = !knowledge.length
+        && Boolean((await store.loadKnowledge?.(boardId).catch(() => []))?.length);
+
     const fresh = history.filter(m => (m.timestamp || 0) > summary.coveredUntil);
     await hydrateAttachments(fresh.slice(-WINDOW_MESSAGES), store.readAttachment?.bind(store));
-    return { summary, notes, knowledge, window: selectWindow(fresh), latest };
+    return { summary, notes, knowledge, knowledgeMissed, window: selectWindow(fresh), latest };
 };

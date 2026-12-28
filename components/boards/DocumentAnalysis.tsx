@@ -16,7 +16,7 @@ const TEXT = {
         cost: (n: number) => `Requests on your key: ${n} or more if an answer has to be repeated.`,
         agree: 'I may send this document to this provider', start: 'Analyse', again: 'Analyse again', stop: 'Stop', close: 'Close', remove: 'Delete analysis',
         progress: 'Reading', loading: 'Loading…', partial: (r: number, t: number) => `Read ${r} of ${t} passages: the model gave no usable answer for the rest.`,
-        check: 'Made by AI. Open the § numbers and check against the text.', gone: 'Passage not found', failed: 'The analysis did not work', none: 'No findings with a source in the text.',
+        check: 'Made by AI. Quotes are matched with the text; open the § numbers to see them in context.', page: 'p.', unquoted: 'No exact quote found: check it yourself', gone: 'Passage not found', failed: 'The analysis did not work', none: 'No findings with a source in the text.',
         unreadable: 'The model did not answer in the required form. Try another model.', language: 'English',
         kinds: { claim: 'Claims', method: 'Methods', result: 'Results', limitation: 'Limitations', question: 'Open questions' }
     },
@@ -26,7 +26,7 @@ const TEXT = {
         cost: (n: number) => `Запросов с вашего ключа: ${n}, больше, если ответ придётся повторить.`,
         agree: 'Этот документ можно отправить этому провайдеру', start: 'Разобрать', again: 'Разобрать заново', stop: 'Остановить', close: 'Закрыть', remove: 'Удалить разбор',
         progress: 'Читаю', loading: 'Загружаю…', partial: (r: number, t: number) => `Прочитано фрагментов: ${r} из ${t}. По остальным модель не дала пригодного ответа.`,
-        check: 'Сделано ИИ. Открывайте номера § и сверяйте с текстом.', gone: 'Фрагмент не найден', failed: 'Разбор не получился', none: 'Выводов с опорой на текст не нашлось.',
+        check: 'Сделано ИИ. Цитаты сверены с текстом, номера § показывают их в контексте.', page: 'с.', unquoted: 'Точной цитаты нет: проверьте вывод сами', gone: 'Фрагмент не найден', failed: 'Разбор не получился', none: 'Выводов с опорой на текст не нашлось.',
         unreadable: 'Модель ответила не в том виде. Попробуйте другую модель.', language: 'Russian',
         kinds: { claim: 'Утверждения', method: 'Методы', result: 'Результаты', limitation: 'Ограничения', question: 'Открытые вопросы' }
     },
@@ -36,7 +36,7 @@ const TEXT = {
         cost: (n: number) => `Кілтіңізден жіберілетін сұраулар: ${n}, жауапты қайталау керек болса, көбірек.`,
         agree: 'Бұл құжатты осы провайдерге жіберуге болады', start: 'Талдау', again: 'Қайта талдау', stop: 'Тоқтату', close: 'Жабу', remove: 'Талдауды жою',
         progress: 'Оқып жатырмын', loading: 'Жүктелуде…', partial: (r: number, t: number) => `Оқылған үзінділер: ${t} ішінен ${r}. Қалғаны бойынша модель жарамды жауап бермеді.`,
-        check: 'AI жасаған. § нөмірлерін ашып, мәтінмен салыстырыңыз.', gone: 'Үзінді табылмады', failed: 'Талдау орындалмады', none: 'Мәтінге сүйенетін тұжырым табылмады.',
+        check: 'AI жасаған. Дәйексөздер мәтінмен салыстырылған, § нөмірлері оларды контексте көрсетеді.', page: 'б.', unquoted: 'Дәл дәйексөз табылмады: өзіңіз тексеріңіз', gone: 'Үзінді табылмады', failed: 'Талдау орындалмады', none: 'Мәтінге сүйенетін тұжырым табылмады.',
         unreadable: 'Модель керекті түрде жауап бермеді. Басқа модельді қолданып көріңіз.', language: 'Kazakh',
         kinds: { claim: 'Тұжырымдар', method: 'Әдістер', result: 'Нәтижелер', limitation: 'Шектеулер', question: 'Ашық сұрақтар' }
     }
@@ -60,7 +60,7 @@ const DocumentAnalysis: React.FC<Props> = ({ boardId, source, isOwner, pro, onPr
     const [agreed, setAgreed] = useState(false);
     const [progress, setProgress] = useState<{ done: number, total: number } | null>(null);
     const [error, setError] = useState('');
-    const [open, setOpen] = useState<{ at: string, index: number, text: string } | null>(null);
+    const [open, setOpen] = useState<{ at: string, index: number, page?: number, text: string } | null>(null);
     const running = useRef<AbortController | null>(null);
 
     useEffect(() => subscribeToAnalysis(boardId, source.id, setAnalysis, e => { setAnalysis(null); setError(e.message); }), [boardId, source.id]);
@@ -84,8 +84,8 @@ const DocumentAnalysis: React.FC<Props> = ({ boardId, source, isOwner, pro, onPr
 
     const showPassage = async (at: string, index: number) => {
         if (open?.at === at && open.index === index) { setOpen(null); return; }
-        const text = await getPassage(boardId, source.id, index).catch(() => null);
-        setOpen({ at, index, text: text ?? t.gone });
+        const passage = await getPassage(boardId, source.id, index).catch(() => null);
+        setOpen({ at, index, page: passage?.page, text: passage?.text ?? t.gone });
     };
 
     const uid = auth.currentUser?.uid;
@@ -126,8 +126,11 @@ const DocumentAnalysis: React.FC<Props> = ({ boardId, source, isOwner, pro, onPr
                                                         <button key={n} onClick={() => showPassage(at, n)} aria-expanded={open?.at === at && open.index === n}
                                                             className="mr-1 px-1.5 rounded bg-slate-800 text-indigo-300 hover:bg-slate-700 font-mono text-xs">§{n}</button>
                                                     ))}
+                                                    {finding.quote
+                                                        ? <span className="block text-xs text-slate-400 italic mt-0.5">«{finding.quote}» <span className="not-italic text-slate-500">§{finding.quoteRef}{finding.page ? `, ${t.page} ${finding.page}` : ''}</span></span>
+                                                        : <span className="block text-xs text-amber-300/80 mt-0.5">⚠ {t.unquoted}</span>}
                                                     {open?.at === at && (
-                                                        <blockquote className="mt-1.5 border-l-2 border-indigo-500/50 pl-3 text-xs text-slate-400 whitespace-pre-wrap break-words">§{open.index}. {open.text}</blockquote>
+                                                        <blockquote className="mt-1.5 border-l-2 border-indigo-500/50 pl-3 text-xs text-slate-400 whitespace-pre-wrap break-words">§{open.index}{open.page ? `, ${t.page} ${open.page}` : ''}. {open.text}</blockquote>
                                                     )}
                                                 </li>
                                             );

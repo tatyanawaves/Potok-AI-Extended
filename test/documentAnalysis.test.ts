@@ -33,6 +33,16 @@ describe('document analysis', () => {
         expect(readPart('not json', part)).toBeNull();
     });
 
+    it('keeps a quote only where the text has it, with its page', () => {
+        const part = [chunk(1, 'Выборка составила 120 участников.'), { ...chunk(2, 'Эффект не воспроизвёлся во второй серии.'), page: 7 }];
+        const [found, invented] = readPart(JSON.stringify({ summary: 's', findings: [
+            { kind: 'result', text: 'Повтора нет', refs: [1], quote: 'Эффект не воспроизвёлся' },
+            { kind: 'method', text: 'Выборка 200', refs: [1], quote: 'Выборка составила 200 участников' }
+        ] }), part)!.findings;
+        expect(found).toMatchObject({ refs: [2, 1], quoteRef: 2, page: 7, quote: 'Эффект не воспроизвёлся' });
+        expect(invented).toEqual({ kind: 'method', text: 'Выборка 200', refs: [1] });
+    });
+
     it('covers every passage in order and fences them as data', () => {
         const chunks = Array.from({ length: 33 }, (_, i) => chunk(33 - i));
         expect(partsOf(chunks).flat().map(c => c.index)).toEqual(Array.from({ length: 33 }, (_, i) => i + 1));

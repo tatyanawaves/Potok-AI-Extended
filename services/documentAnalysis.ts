@@ -19,9 +19,15 @@ export const subscribeToAnalysis = (
     callback: (analysis: DocumentAnalysis | null) => void, onError: (error: Error) => void
 ) => onSnapshot(analysisRef(boardId, docId), snap => callback(snap.exists() ? snap.data() as DocumentAnalysis : null), onError);
 
-export const getPassage = async (boardId: string, docId: string, index: number): Promise<string | null> => {
+export const getPassage = async (boardId: string, docId: string, index: number): Promise<KnowledgeChunk | null> => {
     const snap = await getDoc(doc(db, 'boards', boardId, 'kbChunks', `${docId}-${index}`));
-    return snap.exists() ? snap.data().text : null;
+    return snap.exists() ? snap.data() as KnowledgeChunk : null;
+};
+
+/** The passages a bot's citation names: several when documents share a title. */
+export const passagesCited = async (boardId: string, title: string, index: number): Promise<KnowledgeChunk[]> => {
+    const snap = await getDocs(query(collection(db, 'boards', boardId, 'kbChunks'), where('title', '==', title), where('index', '==', index)));
+    return snap.docs.map(d => d.data() as KnowledgeChunk);
 };
 
 export const deleteAnalysis = (boardId: string, docId: string) => deleteDoc(analysisRef(boardId, docId));

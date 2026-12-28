@@ -1,4 +1,5 @@
 import React from 'react';
+import { CITATION } from '../services/knowledgeCore';
 
 export type Segment =
     | { kind: 'text'; text: string }
@@ -39,7 +40,21 @@ export const parseRichText = (text: string): Segment[] => {
 export const plainText = (text: string): string =>
     parseRichText(text).map(s => s.text).join(' ').replace(/\s+/g, ' ').trim();
 
-export const RichText: React.FC<{ text: string }> = ({ text }) => (
+/** Plain text in which "[Title §3, p. 12]" can be opened. */
+const withCitations = (text: string, onCite: (title: string, index: number) => void) => {
+    const out: React.ReactNode[] = [];
+    let last = 0;
+    for (const m of text.matchAll(CITATION)) {
+        out.push(text.slice(last, m.index), (
+            <button key={m.index} type="button" onClick={() => onCite(m[1], Number(m[2]))}
+                className="rounded bg-slate-800/80 px-1 text-indigo-300 hover:bg-slate-700 text-[0.9em] text-left">{m[0]}</button>
+        ));
+        last = m.index! + m[0].length;
+    }
+    return [...out, text.slice(last)];
+};
+
+export const RichText: React.FC<{ text: string, onCite?: (title: string, index: number) => void }> = ({ text, onCite }) => (
     <>
         {parseRichText(text).map((s, i) => {
             if (s.kind === 'block') return (
@@ -47,7 +62,7 @@ export const RichText: React.FC<{ text: string }> = ({ text }) => (
             );
             if (s.kind === 'code') return <code key={i} className="rounded bg-slate-800/80 px-1 py-px text-[0.9em] font-mono text-cyan-200">{s.text}</code>;
             if (s.kind === 'bold') return <strong key={i} className="font-semibold text-slate-100">{s.text}</strong>;
-            return <React.Fragment key={i}>{s.text}</React.Fragment>;
+            return <React.Fragment key={i}>{onCite ? withCitations(s.text, onCite) : s.text}</React.Fragment>;
         })}
     </>
 );

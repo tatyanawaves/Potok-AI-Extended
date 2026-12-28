@@ -8,7 +8,7 @@ import { imagesToShow, withPictures, refusedImages, withoutPictures } from '../v
 import { isBot, mentionableName } from '../mentions';
 import { AgentStore } from './store';
 import { loadTurnMemory, fileNote, findNotes, findKnowledge } from './memory';
-import { knowledgeBlock, citationOf, CITE_RULE } from '../knowledgeCore';
+import { knowledgeBlock, citationOf, CITE_RULE, NO_PASSAGE_RULE } from '../knowledgeCore';
 import { terminalEntryOf, capEntries } from '../terminal';
 import { textToolCalls } from '../textToolCalls';
 import { orchestratorLabels } from '../orchestratorCore';
@@ -386,7 +386,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
 
     const system = buildSystemPrompt(agent, channelName, {
         discussion, assignment, externalTools: toolOwner.size > 0
-    }) + (notes.length ? `\n\n${notes.join('\n')}` : '') + (memory.knowledge.length ? `\n\n${CITE_RULE}` : '');
+    }) + (notes.length ? `\n\n${notes.join('\n')}` : '') + (memory.knowledge.length ? `\n\n${CITE_RULE}` : memory.knowledgeMissed ? `\n\n${NO_PASSAGE_RULE}` : '');
 
     const messages: ChatMessage[] = [{ role: 'system', content: system }];
     const context = contextMessage(

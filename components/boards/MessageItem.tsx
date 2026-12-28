@@ -2,6 +2,7 @@ import { plainReply } from '../../services/replyText';
 import React from 'react';
 import { BoardMessage } from '../../types';
 import { RichText } from '../RichText';
+import CitedText from './CitedText';
 import TerminalBlock from '../TerminalBlock';
 import { AttachmentView } from '../Attachments';
 import { ForwardButton, ForwardedLabel } from '../Forward';
@@ -147,7 +148,9 @@ const MessageItem: React.FC<MessageItemProps> = ({
                     <div className={`text-sm text-slate-300 whitespace-pre-wrap break-words leading-relaxed mt-0.5 ${msg.forwardedFrom ? 'border-l-2 border-cyan-500/30 pl-2' : ''}`}>
                         {msg.terminal?.length && parseTerminalCommand(msg.content)
                             ? msg.content.trim().split(/\s/)[0]
-                            : <RichText text={msg.authorType === 'agent' ? plainReply(msg.content) : msg.content} />}
+                            : msg.authorType === 'agent'
+                                ? <CitedText boardId={msg.boardId} text={plainReply(msg.content)} language={language} />
+                                : <RichText text={msg.content} />}
                     </div>
 
                     {msg.attachments?.map(a => (

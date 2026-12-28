@@ -10,6 +10,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 export interface ParsedDocument {
   text: string;
   chunks: string[];
+  /** Text of each page, for formats that have pages (PDF). */
+  pages?: string[];
   metadata: {
     name: string;
     size: number;
@@ -51,6 +53,7 @@ const chunkText = (text: string, maxChunkSize = 1000): string[] => {
 
 export const parseDocument = async (file: File): Promise<ParsedDocument> => {
   let text = '';
+  let pages: string[] | undefined;
 
   try {
     if (file.type === 'application/pdf') {
@@ -62,14 +65,14 @@ export const parseDocument = async (file: File): Promise<ParsedDocument> => {
       });
       const pdf = await loadingTask.promise;
       
-      let fullText = '';
+      pages = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const content = await page.getTextContent();
         const pageText = content.items.map((item: any) => item.str).join(' ');
-        fullText += pageText + '\n\n';
+        pages.push(pageText);
       }
-      text = fullText;
+      text = pages.join('\n\n');
     } 
     else if (file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
       const arrayBuffer = await file.arrayBuffer();
@@ -91,6 +94,7 @@ export const parseDocument = async (file: File): Promise<ParsedDocument> => {
     return {
       text,
       chunks: chunkText(text),
+      ...(pages ? { pages } : {}),
       metadata: {
         name: file.name,
         size: file.size,

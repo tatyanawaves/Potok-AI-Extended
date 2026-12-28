@@ -117,7 +117,8 @@ const completion = (body) => {
     if (prompt.startsWith('DOCUMENT_ANALYSIS')) {
         const refs = [...prompt.matchAll(/source="passage (\d+)"/g)].map(m => Number(m[1]));
         return json({ summary: `[mock] Прочитано фрагментов: ${refs.length}.`, findings: [
-            { kind: 'result', text: `[mock] Вывод по фрагменту ${refs[0]}`, refs: [refs[0]] },
+            { kind: 'result', text: `[mock] Вывод по фрагменту ${refs[0]}`, refs: [refs[0]], quote: ((prompt.split('source="passage ')[1] || '').split('>\n')[1] || '').slice(0, 60) },
+            { kind: 'method', text: '[mock] Вывод с выдуманной цитатой', refs: [refs[0]], quote: 'этих слов в документе нет совсем' },
             { kind: 'claim', text: '[mock] Вывод без источника', refs: [99999] }
         ] });
     }
@@ -193,7 +194,7 @@ const completion = (body) => {
     if (/EARLIER IN THIS CHANNEL/.test(system)) parts.push('помню сводку');
     if (/RELEVANT NOTES FROM MEMORY/.test(system)) parts.push(`вижу заметки: ${((system.split('RELEVANT NOTES FROM MEMORY:')[1] || '').match(/^- (.*)$/m) || [])[1]?.slice(0, 60) || ''}`);
     const cited = all.match(/board knowledge base (\[[^\]]+\])/);
-    if (cited) parts.push(`вижу базу знаний: ${cited[1]}`);
+    if (cited) parts.push(`вижу базу знаний: ${cited[1]} и несуществующий [Нет такого §7]`);
     parts.push(`контекст: ${messages.length - 1} сообщ.`);
     if (toolResults.length) parts.push(`инструмент ответил: ${text(toolResults.at(-1)).slice(0, 80)}`);
     parts.push(`отвечаю на: «${heard}»`);

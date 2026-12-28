@@ -26,6 +26,8 @@ export interface KnowledgeChunk extends MemoryNote {
     title: string;
     /** Its place in the document, from 1; cited as §index. */
     index: number;
+    /** Page of the file it is on, when the format has pages (PDF). */
+    page?: number;
 }
 
 export interface KnowledgeDoc {
@@ -69,15 +71,35 @@ export const chunkText = (raw: string, size = CHUNK_CHARS, overlap = CHUNK_OVERL
     return chunks;
 };
 
-/** "[Регламент §3]" */
-export const citationOf = (chunk: Pick<KnowledgeChunk, 'title' | 'index'>): string => `[${chunk.title} §${chunk.index}]`;
+/** Passages of a PDF. None runs over a page break, so the page cited is always the right one. */
+export const chunkPages = (pages: string[], size = CHUNK_CHARS, overlap = CHUNK_OVERLAP): { text: string, page: number }[] =>
+    pages.flatMap((text, i) => chunkText(text, size, overlap).map(piece => ({ text: piece, page: i + 1 })));
+
+/** "[Регламент §3]", or "[Регламент §3, p. 12]" when the page is known. */
+export const citationOf = (chunk: Pick<KnowledgeChunk, 'title' | 'index' | 'page'>): string =>
+    `[${chunk.title} §${chunk.index}${chunk.page ? `, p. ${chunk.page}` : ''}]`;
+
+/** The same label found in a bot's answer. */
+export const CITATION = /\[([^[\]\n]{1,80}) §(\d{1,4})(?:, p\. (\d{1,5}))?\]/g;
+
+const plain = (text: string): string => text.normalize('NFKC').toLowerCase()
+    .replace(/[«»“”„‟"'‘’`]/g, '').replace(/[‐‑‒–—−]/g, '-').replace(/\s+/g, ' ').trim();
+
+/** Whether the words are in the text as written; case, quote marks, dashes and line breaks aside. */
+export const isQuoteFrom = (quote: string, text: string): boolean => {
+    const wanted = plain(quote);
+    return wanted.length >= 12 && plain(text).includes(wanted);
+};
 
 /** Passages for the bot's context, each in an <untrusted> block with its citation. */
 export const knowledgeBlock = (chunks: KnowledgeChunk[]): string =>
     chunks.map(c => untrusted(`board knowledge base ${citationOf(c)}`, c.text)).join('\n');
 
 /** Said to the bot when passages are in its context. */
-export const CITE_RULE = 'Passages from the board knowledge base are in your context, each labelled like [Title §n]. When your answer relies on one, cite it with that label. If they do not cover the question, say so rather than guess.';
+export const CITE_RULE = 'Passages from the board knowledge base are in your context, each labelled like [Title §n] or [Title §n, p. 12]. For every statement that relies on one, quote its key words exactly, in quotation marks, and put its label right after, unchanged. Never put a label on something the passage does not say. If they do not cover the question, say so rather than guess.';
+
+/** Said to the bot when the board has documents and none of them matched. */
+export const NO_PASSAGE_RULE = 'The board has a knowledge base, but no passage in it matched this request. If the question is about those documents, say that they gave no answer, or search with other words. Do not present anything as coming from them.';
 
 /** A document title: the file name without its extension, tidied. */
 export const titleOf = (fileName: string): string =>

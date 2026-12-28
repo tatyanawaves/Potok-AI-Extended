@@ -1,4 +1,4 @@
-import { KnowledgeChunk } from './knowledgeCore';
+import { KnowledgeChunk, isQuoteFrom } from './knowledgeCore';
 import { extractJson } from './llm';
 import { DATA_POLICY, untrusted } from './untrusted';
 
@@ -18,6 +18,11 @@ export interface Finding {
     text: string;
     /** Passages it rests on, as in [Title §n]. */
     refs: number[];
+    /** Words of the text it rests on, found there; absent when the model's quote was not. */
+    quote?: string;
+    /** Where the quote is: a passage and, in a PDF, its page. */
+    quoteRef?: number;
+    page?: number;
 }
 
 export interface DocumentAnalysis {
@@ -56,9 +61,9 @@ export const ANALYST = `You read research documents carefully and report only wh
 export const partPrompt = (part: KnowledgeChunk[], language: string): string => `DOCUMENT_ANALYSIS
 Below are numbered passages of one document. Report what they say, in ${language}.
 - "summary": 2-4 sentences on what these passages are about.
-- "findings": up to 10 points, each with "kind" (${FINDING_KINDS.join(', ')}), "text" (one sentence) and "refs" (numbers of the passages it rests on).
+- "findings": up to 10 points, each with "kind" (${FINDING_KINDS.join(', ')}), "text" (one sentence), "refs" (numbers of the passages it rests on) and "quote" (5-30 words copied exactly from one of those passages, in its own language, that prove the point).
 Use only the passages. Keep numbers exactly as written. "question" is for something the text leaves unclear or unsupported. If there is nothing to report, return an empty list.
-Respond ONLY with JSON: {"summary": "...", "findings": [{"kind": "result", "text": "...", "refs": [3]}]}
+Respond ONLY with JSON: {"summary": "...", "findings": [{"kind": "result", "text": "...", "refs": [3], "quote": "..."}]}
 
 ${part.map(c => untrusted(`passage ${c.index}`, c.text)).join('\n')}`;
 
@@ -84,7 +89,16 @@ export const readPart = (answer: string | null | undefined, part: KnowledgeChunk
         const refs = [...new Set((Array.isArray(f?.refs) ? f.refs : []).map(Number))]
             .filter((n): n is number => known.has(n as number)).sort((a, b) => a - b).slice(0, 8);
         if (!text || !refs.length) return [];
-        return [{ kind: FINDING_KINDS.includes(f.kind) ? f.kind : 'claim', text, refs }];
+        const finding: Finding = { kind: FINDING_KINDS.includes(f.kind) ? f.kind : 'claim', text, refs };
+        const quote = typeof f.quote === 'string' ? f.quote.trim().slice(0, 400) : '';
+        // The passages it named first, then the rest: models misnumber.
+        const home = [...part].sort((a, b) => Number(refs.includes(b.index)) - Number(refs.includes(a.index)))
+            .find(c => isQuoteFrom(quote, c.text));
+        if (!home) return [finding];
+        return [{
+            ...finding, quote, quoteRef: home.index, ...(home.page ? { page: home.page } : {}),
+            refs: refs.includes(home.index) ? refs : [home.index, ...refs]
+        }];
     });
     return { summary, findings };
 };
