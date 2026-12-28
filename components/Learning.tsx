@@ -15,12 +15,37 @@ interface LearningApi {
 }
 
 const HINTS_KEY = 'potok_learning_hints';
-const TOUR = [
-    { title: 'Лента', path: '/feed', text: 'Откройте ленту, чтобы читать публикации, отвечать и делиться своим постом.' },
-    { title: 'Личные сообщения', path: '/messages', text: 'Откройте «Сообщения», нажмите «+» и найдите человека по имени.' },
-    { title: 'Доски', path: '/boards', text: 'Создайте доску для проекта, откройте #general и отправьте первое сообщение.' },
-    { title: 'Функции Neon Pro', path: '/profile', text: 'Новым аккаунтам Pro открыт на 7 дней. В настройках можно подключить личную модель. В комментарии вызовите её через *запрос, а на доске обратитесь к боту через @Имя. Генерация постов, нейронная карта и совещания входят в Pro.' }
-];
+/** The first visit's lessons: where each leads, and its words by language. */
+const TOUR = ['/feed', '/messages', '/boards', '/profile'];
+const TOUR_TEXT = {
+    ru: {
+        label: 'Первые шаги в Neon', step: (n: number, all: number) => `Урок ${n} из ${all}`, open: 'Открыть раздел', skip: 'Пропустить', next: 'Далее', done: 'Готово',
+        lessons: [
+            { title: 'Лента', text: 'Откройте ленту, чтобы читать публикации, отвечать и делиться своим постом.' },
+            { title: 'Личные сообщения', text: 'Откройте «Сообщения», нажмите «+» и найдите человека по имени.' },
+            { title: 'Доски', text: 'Создайте доску для проекта, откройте #general и отправьте первое сообщение.' },
+            { title: 'Функции Neon Pro', text: 'Новым аккаунтам Pro открыт на 7 дней. В настройках можно подключить личную модель. В комментарии вызовите её через *запрос, а на доске обратитесь к боту через @Имя. Генерация постов, нейронная карта и совещания входят в Pro.' }
+        ]
+    },
+    en: {
+        label: 'First steps in Neon', step: (n: number, all: number) => `Lesson ${n} of ${all}`, open: 'Open this section', skip: 'Skip', next: 'Next', done: 'Done',
+        lessons: [
+            { title: 'Feed', text: 'Open the feed to read posts, reply and share a post of your own.' },
+            { title: 'Direct messages', text: 'Open “Messages”, press “+” and find a person by name.' },
+            { title: 'Boards', text: 'Create a board for your project, open #general and send the first message.' },
+            { title: 'Neon Pro features', text: 'New accounts have Pro for 7 days. You can connect your own model in Settings. Call it in a comment with *request, and on a board address a bot with @Name. Post generation, the neural map and meetings are part of Pro.' }
+        ]
+    },
+    kk: {
+        label: 'Neon-дағы алғашқы қадамдар', step: (n: number, all: number) => `${n}-сабақ, барлығы ${all}`, open: 'Бөлімді ашу', skip: 'Өткізіп жіберу', next: 'Әрі қарай', done: 'Дайын',
+        lessons: [
+            { title: 'Лента', text: 'Посттарды оқу, жауап беру және өз постыңызбен бөлісу үшін лентаны ашыңыз.' },
+            { title: 'Жеке хабарламалар', text: 'Жеке хабарламаларды ашып, «+» белгісін басыңыз және адамды аты бойынша табыңыз.' },
+            { title: 'Тақталар', text: 'Жобаңызға тақта құрып, #general арнасын ашыңыз және алғашқы хабарламаны жіберіңіз.' },
+            { title: 'Neon Pro мүмкіндіктері', text: 'Жаңа аккаунттарға Pro 7 күнге ашық. Параметрлерде өз моделіңізді қосуға болады. Пікірде оны *сұрау арқылы шақырыңыз, ал тақтада ботқа @Аты арқылы жүгініңіз. Пост жасау, нейрожелі картасы және кеңестер Pro құрамына кіреді.' }
+        ]
+    }
+};
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
@@ -38,6 +63,7 @@ const UI = {
 const language = () => {
     try { return JSON.parse(localStorage.getItem('ai_settings') || '{}').language || 'ru'; } catch { return 'ru'; }
 };
+const tourText = () => (TOUR_TEXT as Record<string, typeof TOUR_TEXT.ru>)[language()] || TOUR_TEXT.ru;
 const ui = () => (UI as Record<string, typeof UI.ru>)[language()] || UI.ru;
 
 export const useLearning = () => useContext(LearningContext);
@@ -59,7 +85,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode; tourUid?: s
         write(key, '1');
         setTour({ uid: tourUid, step: 0 });
     }, [tourUid]);
-    const lesson = tour && tour.uid === tourUid ? TOUR[tour.step] : null;
+    const words = tourText();
+    const lesson = tour && tour.uid === tourUid ? words.lessons[tour.step] : null;
 
     const guide = view?.kind === 'guide' ? guideById(view.id, language()) : undefined;
 
@@ -67,17 +94,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode; tourUid?: s
         <LearningContext.Provider value={{ hintsOn, setHintsOn, openGuide, openCenter }}>
             {children}
             {lesson && tour && (
-                <aside aria-label="Первые шаги в Neon" className="fixed z-[200] inset-x-3 bottom-3 sm:left-auto sm:right-5 sm:w-96 bg-slate-900 border border-cyan-500/40 rounded-xl shadow-2xl p-4 space-y-3">
-                    <p className="text-xs text-cyan-300">Урок {tour.step + 1} из {TOUR.length}</p>
+                <aside aria-label={words.label} className="fixed z-[200] inset-x-3 bottom-3 sm:left-auto sm:right-5 sm:w-96 bg-slate-900 border border-cyan-500/40 rounded-xl shadow-2xl p-4 space-y-3">
+                    <p className="text-xs text-cyan-300">{words.step(tour.step + 1, TOUR.length)}</p>
                     <h3 className="text-xl font-bold text-white pr-6">{lesson.title}</h3>
                     <p className="text-sm text-slate-200">{lesson.text}</p>
                     <button type="button" className="text-sm text-cyan-300 underline"
-                        onClick={() => onTourSection?.(lesson.path)}>Открыть раздел</button>
+                        onClick={() => onTourSection?.(TOUR[tour.step])}>{words.open}</button>
                     <div className="flex justify-between gap-2">
-                        <button type="button" onClick={() => setTour(null)} className="text-sm text-slate-300">Пропустить</button>
+                        <button type="button" onClick={() => setTour(null)} className="text-sm text-slate-300">{words.skip}</button>
                         <button type="button" className="rounded-lg bg-cyan-700 px-4 py-2 text-white"
                             onClick={() => setTour(tour.step + 1 === TOUR.length ? null : { ...tour, step: tour.step + 1 })}>
-                            {tour.step + 1 === TOUR.length ? 'Готово' : 'Далее'}
+                            {tour.step + 1 === TOUR.length ? words.done : words.next}
                         </button>
                     </div>
                 </aside>
