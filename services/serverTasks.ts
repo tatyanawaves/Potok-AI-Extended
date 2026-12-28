@@ -4,6 +4,7 @@ import { readMcpTokens } from './mcpCredentials';
 import { collection, onSnapshot, orderBy, limit, query } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { AISettings } from '../types';
+import { say } from './uiMessages';
 
 /**
  * Server tasks: an orchestrated meeting run by the worker (worker/src/
@@ -61,14 +62,14 @@ const post = async (path: string, body: unknown, user = auth.currentUser): Promi
     if (!user) throw new Error('Not signed in');
 
     const token = await user.getIdToken();
-    if (auth.currentUser !== user) throw new Error('Аккаунт изменился. Запустите задачу снова.');
+    if (auth.currentUser !== user) throw new Error(say().server.accountChanged);
     const response = await fetch(`${TASKS_URL}${path}`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Сервер ответил ${response.status}`);
+    if (!response.ok) throw new Error(data.error || say().server.answered(response.status));
     return data;
 };
 
@@ -91,7 +92,7 @@ export const startServerTask = (options: StartTaskOptions): Promise<string> => {
     if (!user) return Promise.reject(new Error('Not signed in'));
     const { settings } = options;
     if (!settings.openRouterKey || settings.openRouterKey === 'google-auth') {
-        return Promise.reject(new Error('Нужен ключ API в настройках — задача пойдёт на нём'));
+        return Promise.reject(new Error(say(settings.language).server.taskNeedsKey));
     }
     const intent = JSON.stringify([user.uid, options.boardId, options.channelId, options.task,
         [...options.botIds].sort(), options.maxSteps, options.toolPolicy, settings.apiBaseUrl,
@@ -134,7 +135,7 @@ async function submitLaunch(options: StartTaskOptions, intent: string, user: Use
         refreshToken: user.refreshToken,
         mcpTokens: readMcpTokens(user.uid)
     }, user);
-    if (typeof taskId !== 'string' || !taskId) throw new Error('Сервер не подтвердил запуск. Повторите отправку.');
+    if (typeof taskId !== 'string' || !taskId) throw new Error(say(settings.language).server.notStarted);
     if (sessionStorage.getItem(key) === operationId) sessionStorage.removeItem(key);
     return taskId;
 }

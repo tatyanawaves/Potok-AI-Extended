@@ -10,6 +10,7 @@ import { purgeBoardData } from './boardCleanup';
 import { listenWithRetry } from './listen';
 import { withdrawInvites } from './invites';
 import { Board, BoardChannel, BoardMember, BoardMessage } from '../types';
+import { say } from './uiMessages';
 
 /**
  * Boards are stored as nested subcollections:
@@ -186,12 +187,12 @@ export const updateBot = async (
     const ref = doc(db, 'boards', boardId);
     await runTransaction(db, async tx => {
         const snapshot = await tx.get(ref);
-        if (!snapshot.exists()) throw new Error('Доска не найдена');
+        if (!snapshot.exists()) throw new Error(say().boards.notFound);
         const board = snapshot.data() as Board;
 
         const name = changes.name?.trim();
         if (name && board.members.some(m => m.id !== botId && m.name.toLowerCase() === name.toLowerCase())) {
-            throw new Error('Участник с таким именем уже есть — упоминания станут неоднозначными');
+            throw new Error(say().boards.nameTaken);
         }
 
         const members = board.members.map(m => {

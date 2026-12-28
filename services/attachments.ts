@@ -1,6 +1,7 @@
 import { auth } from './firebase';
 import { PIPEDREAM_WORKER_URL } from './pipedream';
 import { isReadableText, keptText } from './attachmentText';
+import { say } from './uiMessages';
 
 /**
  * Attachments, stored in R2 behind the worker.
@@ -52,10 +53,10 @@ export const uploadAttachment = async (
     target: { conversationId: string } | { boardId: string; channelId: string } | { feed: true },
     file: File
 ): Promise<Attachment> => {
-    if (!PIPEDREAM_WORKER_URL) throw new Error('Attachment storage is not configured');
+    if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
 
     if (file.size > MAX_FILE_BYTES) {
-        throw new Error(`Файл больше ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} МБ`);
+        throw new Error(say().files.tooBig(Math.round(MAX_FILE_BYTES / 1024 / 1024)));
     }
 
     const url = new URL(`${PIPEDREAM_WORKER_URL}/files/upload`);
@@ -91,7 +92,7 @@ export const uploadAttachment = async (
 
 /** An image attachment as a data: URL, for a model that sees pictures. */
 export const fetchAttachmentDataUrl = async (key: string, contentType: string): Promise<string> => {
-    if (!PIPEDREAM_WORKER_URL) throw new Error('Attachment storage is not configured');
+    if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
     const url = new URL(`${PIPEDREAM_WORKER_URL}/files`);
     url.searchParams.set('key', key);
     const response = await fetch(url.toString(), { headers: { 'Authorization': await authHeader() } });
@@ -107,7 +108,7 @@ export const fetchAttachmentDataUrl = async (key: string, contentType: string): 
 
 /** An attachment's contents as text, with the caller's own access. */
 export const fetchAttachmentText = async (key: string): Promise<string> => {
-    if (!PIPEDREAM_WORKER_URL) throw new Error('Attachment storage is not configured');
+    if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
     const url = new URL(`${PIPEDREAM_WORKER_URL}/files`);
     url.searchParams.set('key', key);
     const response = await fetch(url.toString(), { headers: { 'Authorization': await authHeader() } });
@@ -122,7 +123,7 @@ export const fetchAttachmentText = async (key: string): Promise<string> => {
  * keeps their contents in memory for the life of the page.
  */
 export const fetchAttachmentUrl = async (attachment: Attachment): Promise<string> => {
-    if (!PIPEDREAM_WORKER_URL) throw new Error('Attachment storage is not configured');
+    if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
 
     const url = new URL(`${PIPEDREAM_WORKER_URL}/files`);
     url.searchParams.set('key', attachment.key);
@@ -141,7 +142,7 @@ export const fetchAttachmentUrl = async (attachment: Attachment): Promise<string
 
 export const removeAttachments = async (attachments: Attachment[]): Promise<void> => {
     if (!attachments.length) return;
-    if (!PIPEDREAM_WORKER_URL) throw new Error('Хранилище вложений не настроено');
+    if (!PIPEDREAM_WORKER_URL) throw new Error(say().files.noStorage);
     const authorization = await authHeader();
     for (const { key } of attachments) {
         const response = await fetch(`${PIPEDREAM_WORKER_URL}/files/delete`, {
@@ -149,7 +150,7 @@ export const removeAttachments = async (attachments: Attachment[]): Promise<void
             headers: { Authorization: authorization, 'Content-Type': 'application/json' },
             body: JSON.stringify({ key })
         });
-        if (!response.ok) throw new Error(`Не удалось удалить вложение (HTTP ${response.status}). Повторите удаление.`);
+        if (!response.ok) throw new Error(say().files.deleteFailed(response.status));
     }
 };
 
@@ -161,7 +162,7 @@ export const purgeStoredFiles = async (boardId: string, channelId?: string) => {
             headers: { Authorization: await authHeader(), 'Content-Type': 'application/json' },
             body: JSON.stringify({ boardId, channelId })
         });
-        if (!response.ok) throw new Error(`Очистка хранилища прервана (HTTP ${response.status}). Повторите удаление.`);
+        if (!response.ok) throw new Error(say().files.purgeFailed(response.status));
         if ((await response.json()).done === true) return;
     }
 };

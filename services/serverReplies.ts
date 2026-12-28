@@ -5,6 +5,7 @@ import { AISettings, BoardMember, BoardMessage } from '../types';
 import { dailyLimitOf } from './spendLimit';
 import { toolServersOf } from './runtime/turn';
 import { verifyReply, needsSignature } from './botSignature';
+import { say } from './uiMessages';
 
 /**
  * Bot replies written and signed by the worker (worker/src/botReplies.ts),
@@ -28,8 +29,9 @@ export const replyOnServer = async (options: {
     const user = auth.currentUser;
     if (!user) throw new Error('Not signed in');
     const { settings } = options;
+    const said = say(settings.language).server;
     if (!settings.openRouterKey || settings.openRouterKey === 'google-auth') {
-        throw new Error('Нужен ключ API в настройках — бот ответит на нём');
+        throw new Error(said.replyNeedsKey);
     }
     // A little longer than the server's own deadline (worker/src/botReplies.ts).
     const deadline = new AbortController();
@@ -42,7 +44,7 @@ export const replyOnServer = async (options: {
     });
     const failure = async (response: Response) => {
         const data = await response.json().catch(() => ({}));
-        return new Error((data as any).error || `Сервер ответил ${response.status}`);
+        return new Error((data as any).error || said.answered(response.status));
     };
 
     try {
@@ -77,10 +79,10 @@ export const replyOnServer = async (options: {
             if (!status.ok) throw await failure(status);
             const { state, error } = await status.json() as { state: string, error?: string };
             if (state === 'done') return; // a deadline note, if any, is already in the channel
-            if (state === 'failed') throw new Error(error || 'Сервер не смог ответить');
+            if (state === 'failed') throw new Error(error || said.replyFailed);
         }
     } catch (error) {
-        throw deadline.signal.aborted ? new Error('Сервер не ответил за 10 минут — бот, похоже, завис. Попробуйте ещё раз.') : error;
+        throw deadline.signal.aborted ? new Error(said.replyTimeout) : error;
     } finally {
         clearTimeout(timer);
     }

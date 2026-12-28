@@ -1,4 +1,5 @@
 import { ForwardOrigin, MessageAttachment } from '../types';
+import { say } from './uiMessages';
 
 /**
  * The pure half of forwarding: what is being sent, where it can go, and what
@@ -34,7 +35,7 @@ export const targetKey = (target: ForwardTarget): string => {
 
 export const targetLabel = (target: ForwardTarget): string => {
     switch (target.kind) {
-        case 'feed': return 'Лента';
+        case 'feed': return say().feed.name;
         case 'channel': return target.label;
         case 'conversation': return target.label;
         case 'person': return target.name;
@@ -71,7 +72,7 @@ export const cleanOrigin = (origin: ForwardOrigin): ForwardOrigin =>
     ) as unknown as ForwardOrigin;
 
 /** "Forwarded from Neo · #general · Marketing", for the header of a copy. */
-export const describeOrigin = (origin: ForwardOrigin, prefix = 'Переслано от'): string =>
+export const describeOrigin = (origin: ForwardOrigin, prefix = say().feed.forwardedFrom): string =>
     [`${prefix} ${origin.authorName}`, origin.place].filter(Boolean).join(' · ');
 
 /** Whether a forward would carry nothing at all. */

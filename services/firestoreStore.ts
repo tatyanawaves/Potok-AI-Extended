@@ -12,6 +12,7 @@ import type { Paper } from './papersCore';
 import type { DecisionVersion } from './decisionsCore';
 import { AgentStore } from './runtime/store';
 import { KnowledgeChunk, MAX_BOARD_CHUNKS } from './knowledgeCore';
+import { say } from './uiMessages';
 
 /** Knowledge passages per board, kept briefly: every turn reads them. */
 const knowledgeCache = new Map<string, { at: number, chunks: KnowledgeChunk[] }>();
@@ -51,14 +52,14 @@ function browserMcpClient() {
     const user = auth.currentUser;
     const tokens = user ? readMcpTokens(user.uid) : {};
     const assertAccount = () => {
-        if (!user || auth.currentUser !== user) throw new Error('Аккаунт изменился. Запустите задачу снова.');
+        if (!user || auth.currentUser !== user) throw new Error(say().server.accountChanged);
         return user;
     };
     return new McpClient(async url => {
         const account = assertAccount();
         if (sameHttpOrigin(url, PIPEDREAM_WORKER_URL)) return account.getIdToken();
         if (tokens[url] !== readMcpTokens(account.uid)[url]) {
-            throw new Error('Настройки MCP изменились. Запустите задачу снова.');
+            throw new Error(say().server.mcpChanged);
         }
         return tokens[url]?.trim() || undefined;
     }, (url, init) => {

@@ -15,6 +15,8 @@ import {
   saveSandboxKey, sandboxKeyStatus, deleteSandboxKey, SandboxProvider, SANDBOX_NAMES,
   saveGcpKey, gcpConnected, GCP_REGIONS
 } from '../services/connectors';
+import { say } from '../services/uiMessages';
+import { dateText } from '../services/dateText';
 
 interface SettingsModalProps {
   settings: AISettings;
@@ -59,7 +61,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
       await saveGcpKey(gcpJson.trim(), gcpRegion);
       setGcpSet(true);
       setGcpJson('');
-      setGcpMessage('Проект подключён: доступ к Cloud Run проверен');
+      setGcpMessage(say(language).settings.gcpReady);
     } catch (e) {
       setGcpMessage(e instanceof Error ? e.message : String(e));
     }
@@ -71,7 +73,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
       await saveSandboxKey(provider, sandboxDraft[provider].trim());
       setSandboxKeys(prev => ({ ...prev, [provider]: true }));
       setSandboxDraft(prev => ({ ...prev, [provider]: '' }));
-      setSandboxMessage(`${SANDBOX_NAMES[provider]}: ключ проверен и сохранён`);
+      setSandboxMessage(say(language).settings.keyReady(SANDBOX_NAMES[provider]));
     } catch (e) {
       setSandboxMessage(e instanceof Error ? e.message : String(e));
     }
@@ -83,7 +85,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
     setEmbeddingCheck({ ok: true, text: '…' });
     try {
       const [vector] = await embed(['проверка'], { ...settings, openRouterKey, apiBaseUrl, embeddingModel } as AISettings);
-      setEmbeddingCheck({ ok: true, text: `работает · ${vector.length} измерений` });
+      setEmbeddingCheck({ ok: true, text: say(language).settings.embeddingsWork(vector.length) });
     } catch (e) {
       setEmbeddingCheck({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
@@ -199,7 +201,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
                 onClick={async () => {
                   try {
                     await resetPassword(auth.currentUser!.email!);
-                    setPasswordInfo(`Письмо со ссылкой для нового пароля отправлено на ${auth.currentUser!.email}`);
+                    setPasswordInfo(say(language).auth.linkSent(auth.currentUser!.email!));
                   } catch (e) {
                     setPasswordInfo(e instanceof Error ? e.message : String(e));
                   }
@@ -270,8 +272,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
           {pro ? <>
               {trialUntil && (
                 <section className="space-y-1 rounded-lg border border-cyan-500/30 p-3 text-sm text-slate-200">
-                  <h3 className="font-bold">{t.proTrialUntil.replace('{date}', new Date(trialUntil).toLocaleString(
-                    language === 'kk' ? 'kk-KZ' : language === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}</h3>
+                  <h3 className="font-bold">{t.proTrialUntil.replace('{date}', dateText(trialUntil, language, { time: true }))}</h3>
                   <p className="text-slate-400">{t.proTrialHint}</p>
                 </section>
               )}
@@ -413,7 +414,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
                         <>
                           <div className="flex gap-2">
                             <label className="flex-1 text-center cursor-pointer px-2 py-1.5 rounded-lg border border-dashed border-slate-600 text-[11px] text-slate-400 hover:border-slate-400">
-                              {gcpJson ? '✓ JSON-ключ загружен' : ((t as any).pickKeyFile || 'Выбрать JSON-ключ…')}
+                              {gcpJson ? say(language).settings.jsonLoaded : ((t as any).pickKeyFile || 'Выбрать JSON-ключ…')}
                               <input type="file" accept=".json,application/json" className="hidden"
                                 onChange={async (e) => { const f = e.target.files?.[0]; if (f) setGcpJson(await f.text()); e.target.value = ''; }} />
                             </label>
@@ -496,10 +497,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ settings, pro, trialUntil
               </div>
           </> : (
             <section className="space-y-1 rounded-lg border border-cyan-500/30 p-3 text-sm text-slate-200">
-              <h3 className="font-bold">Neon Pro · {NEON_PRO_PRICE_KZT.toLocaleString('ru-KZ')} ₸ за {NEON_PRO_PERIOD_DAYS} дней</h3>
-              <p>Своя модель, генерация публикаций, нейронная карта и агенты на досках.</p>
+              <h3 className="font-bold">{say(language).settings.proPrice(NEON_PRO_PRICE_KZT.toLocaleString('ru-KZ'), NEON_PRO_PERIOD_DAYS)}</h3>
+              <p>{say(language).settings.proIncludes}</p>
               {trialUntil && <p>{t.proTrialEnded}</p>}
-              <p className="text-slate-400">Оплата пока недоступна.</p>
+              <p className="text-slate-400">{say(language).settings.proNoPayment}</p>
             </section>
           )}
 

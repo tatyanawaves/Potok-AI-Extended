@@ -8,6 +8,7 @@ import { packVector } from './memoryCore';
 import { semanticSearchOn } from './runtime/memory';
 import { forgetKnowledge } from './firestoreStore';
 import { KnowledgeDoc, MAX_BOARD_CHUNKS, chunkText, chunkPages, titleOf } from './knowledgeCore';
+import { say } from './uiMessages';
 
 /**
  * The board's knowledge base in Firestore: boards/{id}/knowledge holds one
@@ -47,16 +48,17 @@ export const addToKnowledge = async (
 ): Promise<number> => {
     const uid = auth.currentUser?.uid;
     if (!uid) throw new Error('Not signed in');
-    if (file.size > MAX_UPLOAD_BYTES) throw new Error(`Файл больше ${MAX_UPLOAD_BYTES / 1024 / 1024} МБ`);
+    const said = say(settings.language);
+    if (file.size > MAX_UPLOAD_BYTES) throw new Error(said.files.tooBig(MAX_UPLOAD_BYTES / 1024 / 1024));
 
-    onProgress?.('читаю…');
+    onProgress?.(said.knowledge.reading);
     const { pieces, chars } = await passagesOf(file);
-    if (!pieces.length) throw new Error('В документе не нашлось текста');
+    if (!pieces.length) throw new Error(said.knowledge.noText);
 
     const chunksRef = collection(db, 'boards', boardId, 'kbChunks');
     const have = (await getCountFromServer(chunksRef)).data().count;
     if (have + pieces.length > MAX_BOARD_CHUNKS) {
-        throw new Error(`База знаний доски вмещает ${MAX_BOARD_CHUNKS} фрагментов; занято ${have}, документ — ${pieces.length}. Удалите что-нибудь или загрузите часть.`);
+        throw new Error(said.knowledge.full(MAX_BOARD_CHUNKS, have, pieces.length));
     }
 
     // Vectors now when an embedding model is set; otherwise words only, and
@@ -67,7 +69,7 @@ export const addToKnowledge = async (
         try {
             vectors = [];
             for (let i = 0; i < pieces.length; i += EMBED_BATCH) {
-                onProgress?.(`эмбеддинги ${i}/${pieces.length}…`);
+                onProgress?.(said.knowledge.embedding(i, pieces.length));
                 vectors.push(...await embed(pieces.slice(i, i + EMBED_BATCH).map(p => p.text), settings));
             }
         } catch (error) {
@@ -76,7 +78,7 @@ export const addToKnowledge = async (
         }
     }
 
-    onProgress?.('сохраняю…');
+    onProgress?.(said.knowledge.saving);
     const docRef = doc(collection(db, 'boards', boardId, 'knowledge'));
     const title = titleOf(file.name);
     const now = Date.now();

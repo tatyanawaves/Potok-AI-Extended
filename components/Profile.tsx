@@ -8,6 +8,8 @@ import { generateImage } from '../services/ai';
 import PublishLater from './PublishLater';
 import { attachmentsAvailable, formatSize, MAX_FILE_BYTES } from '../services/attachments';
 import { ScheduledPost, subscribeToScheduledPosts, cancelScheduledPost } from '../services/scheduledPosts';
+import { say } from '../services/uiMessages';
+import { dateText } from '../services/dateText';
 
 /** The thought stream stops by itself after this many posts. */
 export const MAX_STREAM_POSTS = 10;
@@ -301,7 +303,7 @@ const Profile: React.FC<ProfileProps> = ({
                                     onChange={e => {
                                         const chosen: File[] = Array.from(e.target.files || []);
                                         const tooBig = chosen.find(f => f.size > MAX_FILE_BYTES);
-                                        if (tooBig) alert(`${tooBig.name}: ${t.fileTooLarge || 'файл больше'} ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} МБ`);
+                                        if (tooBig) alert(`${tooBig.name}: ${t.fileTooLarge || 'файл больше'} ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} ${say().files.mb}`);
                                         setPostFiles(prev => [...prev, ...chosen.filter(f => f.size <= MAX_FILE_BYTES)].slice(0, 5));
                                         e.target.value = '';
                                     }}
@@ -562,7 +564,7 @@ const Profile: React.FC<ProfileProps> = ({
                                     <li key={post.id} className="flex gap-3 items-start">
                                         <div className="flex-1 min-w-0">
                                             <div className="text-[11px] font-mono text-cyan-200">
-                                                {new Date(post.publishAt).toLocaleString(settings.language === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                {dateText(post.publishAt, settings.language, { time: true })}
                                             </div>
                                             <p className="text-sm text-slate-300 break-words line-clamp-3">{post.content}</p>
                                         </div>

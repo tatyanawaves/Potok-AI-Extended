@@ -4,6 +4,8 @@
  * a GitHub repository.
  */
 
+import { say } from './uiMessages';
+
 export interface CodeFile {
     path: string;
     content: string;
@@ -111,7 +113,7 @@ export interface GitHubTarget {
  */
 export const saveToGitHub = async (files: CodeFile[], target: GitHubTarget, token: string): Promise<string> => {
     const repo = target.repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Репозиторий в виде owner/name');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(say().code.repoForm);
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
     const branch = target.branch.trim() || 'main';
 

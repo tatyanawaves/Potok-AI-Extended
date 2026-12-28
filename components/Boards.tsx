@@ -66,6 +66,7 @@ import {
     isPipedreamConfigured, listConnectedAccounts, toolServerUrlFor, ConnectedAccount
 } from '../services/pipedream';
 import ToolCatalog from './ToolCatalog';
+import { say } from '../services/uiMessages';
 
 /** Tool server URLs typed one per line (or separated by spaces or commas). */
 const splitUrls = (text: string): string[] =>
@@ -202,7 +203,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
 
     /** Keeps the files in the board's storage, as a message in this channel. */
     const saveCodeToBoard = async (files: CodeFile[]) => {
-        if (!activeBoard || !activeChannelId || !currentUid) throw new Error('Откройте канал');
+        if (!activeBoard || !activeChannelId || !currentUid) throw new Error(say(settings.language).code.openChannel);
         const attachments = await Promise.all(files.map(f => uploadAttachment({ boardId: activeBoard.id!, channelId: activeChannelId }, toFile(f))));
         await sendMessage({
             channelId: activeChannelId,
@@ -2050,7 +2051,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     <ModelPicker
                                         value={botModel}
                                         onChange={setBotModel}
-                                        placeholder={`${t.botModelPlaceholder || 'Модель (необязательно), по умолчанию'}: ${settings.openRouterModel || 'из настроек'}`}
+                                        placeholder={`${t.botModelPlaceholder || 'Модель (необязательно), по умолчанию'}: ${settings.openRouterModel || say(settings.language).settings.fromSettings}`}
                                         language={settings.language}
                                         toolsOnly={botToolUrl.trim().length > 0}
                                         className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 transition-colors text-xs font-mono"

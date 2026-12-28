@@ -1,5 +1,6 @@
 import { AISettings } from '../../types';
 import { complete, extractJson } from '../llm';
+import { say } from '../uiMessages';
 
 /**
  * The tool advisor: before a task, the orchestrator looks at the team, at
@@ -125,6 +126,6 @@ Return three files, each in its own fenced block whose info line is the file pat
     const re = /```\w*\s+([\w./-]+)\n([\s\S]*?)```/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(result.content || ''))) files.push({ path: `${spec.name}/${m[1]}`, content: `${m[2].trimEnd()}\n` });
-    if (files.length === 0) throw new Error('Модель не вернула код сервера — попробуйте ещё раз');
+    if (files.length === 0) throw new Error(say(settings.language).bot.noServerCode);
     return files;
 };

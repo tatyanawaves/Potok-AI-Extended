@@ -41,6 +41,7 @@ import { secureStorage } from './services/encryption';
 import { loadFollowing, isFromFollowed, FollowedProfile } from './services/social';
 import { readMcpTokens, saveMcpTokens } from './services/mcpCredentials';
 import { normalizeSymbolName } from './services/symbols';
+import { say } from './services/uiMessages';
 
 
 /** Set while someone is signed in; see isAuthorized. */
@@ -500,7 +501,7 @@ const App: React.FC = () => {
       }
     } catch (error: any) {
       console.error("Error adding comment:", error);
-      alert("Ошибка при добавлении комментария: " + error.message);
+      alert(say().feed.commentFailed + error.message);
     }
   };
 
@@ -510,7 +511,7 @@ const App: React.FC = () => {
       await deleteComment(postId, commentId);
     } catch (error: any) {
       console.error("Error deleting comment:", error);
-      alert("Ошибка при удалении комментария: " + error.message);
+      alert(say().feed.commentDeleteFailed + error.message);
     }
   };
 
@@ -548,7 +549,7 @@ const App: React.FC = () => {
     console.log("Toggling like for:", thoughtId);
     if (!auth.currentUser) {
       console.warn("User not logged in, cannot like");
-      alert("Нужно войти в систему, чтобы ставить лайки");
+      alert(say().feed.likeSignIn);
       return;
     }
 
@@ -606,7 +607,7 @@ const App: React.FC = () => {
       console.log("Like toggled successfully");
     } catch (err: any) {
       console.error("Failed to toggle like", err);
-      alert("Ошибка при нажатии лайка: " + err.message);
+      alert(say().feed.likeFailed + err.message);
     }
   };
 
@@ -624,7 +625,7 @@ const App: React.FC = () => {
       setPostToDelete(null);
     } catch (err: any) {
       console.error("Failed to delete post", err);
-      alert("Ошибка при удалении поста: " + err.message);
+      alert(say().feed.postDeleteFailed + err.message);
     }
   };
 
@@ -688,7 +689,7 @@ const App: React.FC = () => {
       setCognitiveState(prev => ({ ...prev, arousal: Math.min(1, prev.arousal + 0.3) }));
     } catch (err: any) {
       console.error("[Post] Error creating manual post:", err);
-      alert("Ошибка при публикации: " + err.message);
+      alert(say().feed.postFailed + err.message);
     }
   };
 

@@ -5,6 +5,7 @@ import { getAuth, connectAuthEmulator, GoogleAuthProvider, TwitterAuthProvider, 
 import { getAnalytics } from "firebase/analytics";
 import { Comment } from '../types';
 import { NewComment, newCommentData } from './comments';
+import { say } from './uiMessages';
 
 // TODO: Replace with your project's config object
 // You can get this from the Firebase Console -> Project Settings -> General -> Your apps
@@ -376,7 +377,7 @@ export const subscribeToComments = (postId: string, callback: (comments: Comment
  */
 export const addComment = async (postId: string, comment: NewComment): Promise<Comment> => {
     const uid = auth.currentUser?.uid;
-    if (!uid) throw new Error("Нужно войти в систему, чтобы комментировать");
+    if (!uid) throw new Error(say().feed.commentSignIn);
 
     const data = newCommentData(uid, comment);
     if (neonFeedEnabled) return callNeonFeed<Comment>('addComment', { postId, payload: data });
@@ -414,7 +415,7 @@ export const toggleCommentLike = async (postId: string, commentId: string, userI
 
     try {
         const snapshot = await getDoc(commentRef);
-        if (!snapshot.exists()) throw new Error("Комментарий не найден");
+        if (!snapshot.exists()) throw new Error(say().feed.noComment);
 
         const isLiked = (snapshot.get('likedBy') || []).includes(userId);
 
@@ -448,7 +449,7 @@ export const toggleLike = async (postId: string, userId: string) => {
             console.log(`[Firebase] Like toggled successfully for ${postId}. New state: ${!isLiked}`);
         } else {
             console.error(`[Firebase] Post ${postId} does not exist`);
-            throw new Error("Пост не найден в базе данных");
+            throw new Error(say().feed.noPost);
         }
     } catch (error) {
         console.error(`[Firebase] Error toggling like for ${postId}:`, error);

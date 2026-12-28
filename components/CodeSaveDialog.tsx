@@ -5,6 +5,7 @@ import { Hint } from './Learning';
 import {
     CodeFile, folderPickerAvailable, saveToFolder, downloadFiles, saveToGitHub, safePath
 } from '../services/codeSave';
+import { say } from '../services/uiMessages';
 
 /**
  * Where to put code a bot wrote: a folder on this computer (the system file
@@ -21,6 +22,7 @@ interface CodeSaveDialogProps {
 
 const CodeSaveDialog: React.FC<CodeSaveDialogProps> = ({ files: initial, settings, onSaveToBoard, onClose }) => {
     const t = translations[settings.language] as any;
+    const said = say(settings.language).code;
     const [files, setFiles] = useState(initial);
     const [busy, setBusy] = useState(false);
     const [status, setStatus] = useState<{ ok: boolean, text: string } | null>(null);
@@ -62,13 +64,13 @@ const CodeSaveDialog: React.FC<CodeSaveDialogProps> = ({ files: initial, setting
                                 onChange={(e) => setFiles(prev => prev.map((f, j) => j === i ? { ...f, path: e.target.value } : f))}
                                 className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-md px-2 py-1 text-xs font-mono text-slate-200"
                             />
-                            <span className="text-[10px] font-mono text-slate-600 shrink-0">{file.content.split('\n').length} стр.</span>
+                            <span className="text-[10px] font-mono text-slate-600 shrink-0">{said.lines(file.content.split('\n').length)}</span>
                         </div>
                     ))}
                 </div>
 
                 {folderPickerAvailable() ? (
-                    <button disabled={busy} onClick={() => run(async () => `Сохранено в папку «${await saveToFolder(files)}»`)}
+                    <button disabled={busy} onClick={() => run(async () => said.toFolder(await saveToFolder(files)))}
                         className={`${button} border-cyan-500/40 bg-cyan-950/30 text-cyan-200 hover:bg-cyan-900/40`}>
                         📁 {t.saveToFolder || 'В папку на компьютере…'}
                     </button>
@@ -76,13 +78,13 @@ const CodeSaveDialog: React.FC<CodeSaveDialogProps> = ({ files: initial, setting
                     <p className="text-[10px] text-slate-500">{t.noFolderPicker || 'Выбор папки работает в Chrome и Edge; здесь — скачивание файлов.'}</p>
                 )}
 
-                <button disabled={busy} onClick={() => run(async () => { downloadFiles(files); return 'Файлы скачаны'; })}
+                <button disabled={busy} onClick={() => run(async () => { downloadFiles(files); return said.downloaded; })}
                     className={`${button} border-slate-600 text-slate-300 hover:bg-slate-800`}>
                     ⬇ {t.download || 'Скачать'}
                 </button>
 
                 {onSaveToBoard && (
-                    <button disabled={busy} onClick={() => run(async () => { await onSaveToBoard(files); return 'Файлы сохранены в облаке доски — они в канале'; })}
+                    <button disabled={busy} onClick={() => run(async () => { await onSaveToBoard(files); return said.toBoard; })}
                         className={`${button} border-indigo-500/40 text-indigo-200 hover:bg-indigo-950/40`}>
                         ☁ {t.saveToBoard || 'В облако доски'}
                     </button>
@@ -116,7 +118,7 @@ const CodeSaveDialog: React.FC<CodeSaveDialogProps> = ({ files: initial, setting
                                         localStorage.setItem('potok_github_repo', repo.trim());
                                         const url = await saveToGitHub(files.map(f => ({ ...f, path: safePath(f.path) })),
                                             { repo, branch, folder, message }, settings.githubToken!);
-                                        return `Закоммичено: ${url}`;
+                                        return said.committed(url);
                                     })}
                                     className={`${button} border-emerald-500/40 bg-emerald-950/30 text-emerald-200`}>
                                     {t.commit || 'Закоммитить'}

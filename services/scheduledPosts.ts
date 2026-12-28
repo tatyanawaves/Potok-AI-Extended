@@ -1,5 +1,6 @@
 import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { say } from './uiMessages';
 
 /**
  * Posts that go to the feed later (worker/src/scheduledPosts). The post is
@@ -44,7 +45,7 @@ const clean = (data: Record<string, any>) => Object.fromEntries(Object.entries(d
 export const schedulePost = async (post: Record<string, any>, publishAt: number): Promise<void> => {
     const user = auth.currentUser;
     if (!user) throw new Error('Not signed in');
-    if (publishAt <= Date.now()) throw new Error('Время публикации уже прошло');
+    if (publishAt <= Date.now()) throw new Error(say().feed.past);
     const { likes, likedBy, timestamp, comments, ...rest } = post;
     const ref = await addDoc(collection(db, 'users', user.uid, 'scheduledPosts'), clean({
         ...rest,

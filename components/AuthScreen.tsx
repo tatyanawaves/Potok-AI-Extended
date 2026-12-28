@@ -5,6 +5,7 @@ import { signInWithSocial, completeSocialSignIn, loginWithEmail, registerWithEma
 import { Hint } from './Learning';
 import { DEFAULT_MODEL } from '../services/llm';
 import { withHelperDefaults } from '../services/modelDefaults';
+import { say } from '../services/uiMessages';
 
 interface AuthScreenProps {
   onAuthorize: (settings: AISettings) => void;
@@ -16,6 +17,7 @@ interface AuthScreenProps {
 const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings, invited }) => {
   const [settings, setSettings] = useState<AISettings>(initialSettings);
   const t = translations[settings.language || 'ru'];
+  const said = say(settings.language).auth;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
@@ -33,21 +35,19 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings, i
       await finishSocialSignIn(user);
     } catch (err: any) {
       if (err?.code === 'auth/unauthorized-domain') {
-        setError(`Домен ${window.location.hostname} не добавлен в Firebase → Authentication → Settings → Authorized domains.`);
+        setError(said.domain(window.location.hostname));
       } else if (err?.code === 'auth/operation-not-allowed') {
-        setError(provider === 'x'
-          ? 'Вход через X не включён в Firebase → Authentication → Sign-in method.'
-          : 'Вход через Google не включён в Firebase → Authentication → Sign-in method.');
+        setError(said.methodOff(provider === 'x' ? 'X' : 'Google'));
       } else if (/INVALID_IDP_RESPONSE|invalid-credential/i.test(err?.code + ' ' + err?.message)) {
         // X answers "Could not authenticate you" when Firebase was given the
         // OAuth 2.0 client id and secret instead of the OAuth 1.0a consumer
         // keys, or when the app's callback URL does not match. The raw error
         // says none of that, so the hint has to.
         setError(provider === 'x'
-          ? 'X отклонил ключи. В Firebase нужны API Key и API Secret (Consumer Keys, OAuth 1.0a), а в приложении X — Callback URL https://neon-extended.firebaseapp.com/__/auth/handler'
-          : 'Провайдер отклонил учётные данные — проверьте их в Firebase → Authentication → Sign-in method.');
+          ? said.xKeys
+          : said.credentials);
       } else if (err?.code !== 'auth/popup-closed-by-user') {
-        setError(err?.message || 'Не удалось войти');
+        setError(err?.message || said.failed);
       }
     } finally {
       setIsLoading(false);
@@ -81,7 +81,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings, i
   useEffect(() => {
     completeSocialSignIn()
       .then(user => { if (user) return finishSocialSignIn(user); })
-      .catch(err => setError(err?.message || 'Не удалось завершить вход'));
+      .catch(err => setError(err?.message || said.unfinished));
   }, []);
 
   const handleEmailAuth = async (e: React.FormEvent) => {
@@ -212,10 +212,10 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings, i
     setError(null);
     setResetInfo(null);
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-      setError('Введите почту аккаунта в поле выше — на неё придёт ссылка для нового пароля.');
+      setError(said.typeEmail);
       return;
     }
-    const sent = `Если аккаунт с адресом ${email.trim()} существует, на него отправлено письмо со ссылкой для нового пароля. Проверьте и папку «Спам».`;
+    const sent = said.resetSent(email.trim());
     try {
       await resetPassword(email);
       setResetInfo(sent);
@@ -223,7 +223,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthorize, initialSettings, i
       // Same answer whether or not the address is registered, so the form
       // cannot be used to find out who has an account.
       if (err?.code === 'auth/user-not-found') { setResetInfo(sent); return; }
-      setError(err?.code === 'auth/invalid-email' ? 'Некорректный адрес почты' : (err?.message || 'Не удалось отправить письмо'));
+      setError(err?.code === 'auth/invalid-email' ? said.badEmail : (err?.message || said.mailFailed));
     }
   };
 

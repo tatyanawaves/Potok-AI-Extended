@@ -32,7 +32,7 @@ const hostOf = (url: string): string => {
     try { return new URL(url).host; } catch { return url; }
 };
 
-/** The advisor's own sentences: English for 'en', Russian otherwise. */
+/** The advisor's own sentences. */
 const SAY = {
     ru: {
         gcpKey: 'Добавьте ключ сервисного аккаунта Google Cloud в Настройках → «Google Cloud Run»',
@@ -51,12 +51,21 @@ const SAY = {
         signInThenCreate: (service: string) => `Sign in to ${service}, then create the bot`,
         botCreated: (bot: string) => `Bot @${bot} created`,
         serverReady: 'The server code is ready — save it and deploy it as the README says'
+    },
+    kk: {
+        gcpKey: 'Google Cloud сервистік аккаунтының кілтін Параметрлер → «Google Cloud Run» бөлімінде қосыңыз',
+        sandboxKey: (name: string) => `Өз ${name} кілтіңізді Параметрлер → «Код құмсалғыштары» бөлімінде қосыңыз`,
+        signInThenAdd: 'Ашылған терезеде кіріп, содан кейін «Қосу» батырмасын басыңыз',
+        added: (bot: string) => `${bot} ботына қосылды`,
+        signInThenCreate: (service: string) => `${service} сервисіне кіріп, содан кейін бот құрыңыз`,
+        botCreated: (bot: string) => `@${bot} боты құрылды`,
+        serverReady: 'Сервер коды дайын — оны сақтап, README бойынша іске қосыңыз'
     }
 };
 
 const ToolAdvisor: React.FC<ToolAdvisorProps> = ({ task, bots, boardId, ownerId, settings, onCodeFiles, onBotCreated, onClose }) => {
     const t = translations[settings.language] as any;
-    const say = settings.language === 'en' ? SAY.en : SAY.ru;
+    const say = SAY[settings.language] || SAY.ru;
     const [candidates, setCandidates] = useState<ToolCandidate[]>([]);
     const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
     const [error, setError] = useState<string | null>(null);

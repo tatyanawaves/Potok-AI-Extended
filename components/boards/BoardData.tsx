@@ -6,6 +6,7 @@ import { RETENTION_DAYS, RETENTION_PAUSE, RetentionDays, cleanRetention, isStuck
 import { setRetention, stopRetention } from '../../services/retention';
 import { schedulesAvailable } from '../../services/schedules';
 import { useConfirm } from '../Confirm';
+import { dateText } from '../../services/dateText';
 
 /** Where a board's data is, how to take it away, and for the owner how to erase it. */
 
@@ -62,7 +63,7 @@ const TEXT = {
 const AGES = [365, 90, 30, 0] as const;
 
 const dateOf = (at: number, language: string) =>
-    new Date(at).toLocaleDateString(language === 'kk' ? 'kk-KZ' : language === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
+    dateText(at, language, { year: true });
 
 /** What members read about the board's term; null when there is none. */
 export const retentionNotice = (board: Board, language: string): string | null => {

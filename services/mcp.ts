@@ -13,6 +13,8 @@
  * server-side proxy.
  */
 
+import { say } from './uiMessages';
+
 const PROTOCOL_VERSION = '2025-06-18';
 const CLIENT_INFO = { name: 'potok', version: '1.0.0' };
 
@@ -118,7 +120,7 @@ const rpc = async (
     } catch (error) {
         // A CORS rejection surfaces here as an opaque TypeError.
         throw new Error(
-            `Не удалось связаться с MCP-сервером. Возможно, он не разрешает запросы из браузера (CORS): ${error instanceof Error ? error.message : String(error)}`
+            say().mcp.unreachable(error instanceof Error ? error.message : String(error))
         );
     }
 
@@ -129,7 +131,7 @@ const rpc = async (
     if (isNotification) return null;
 
     const payload = await readResponse(response);
-    if (!payload) throw new Error(`MCP ${method}: пустой ответ`);
+    if (!payload) throw new Error(`MCP ${method}: ${say().mcp.emptyAnswer}`);
     if (payload.error) throw new Error(`MCP ${method}: ${payload.error.message}`);
 
     return payload.result;
@@ -160,7 +162,7 @@ export const connect = async (url: string, token?: string, mcpFetch: FetchLike =
         response = await mcpFetch(url, { method: 'POST', headers, body: JSON.stringify(initBody) });
     } catch (error) {
         throw new Error(
-            `Не удалось связаться с MCP-сервером. Возможно, он не разрешает запросы из браузера (CORS): ${error instanceof Error ? error.message : String(error)}`
+            say().mcp.unreachable(error instanceof Error ? error.message : String(error))
         );
     }
 
@@ -170,7 +172,7 @@ export const connect = async (url: string, token?: string, mcpFetch: FetchLike =
 
     const init = await readResponse(response);
     if (!init || init.error) {
-        throw new Error(`MCP initialize: ${init?.error?.message || 'пустой ответ'}`);
+        throw new Error(`MCP initialize: ${init?.error?.message || say().mcp.emptyAnswer}`);
     }
 
     // Readable only when the server lists it in Access-Control-Expose-Headers;
@@ -210,7 +212,7 @@ export const callTool = async (
             .map((part: any) => part?.text || '')
             .join('\n')
             .trim();
-        throw new Error(detail || 'Инструмент вернул ошибку');
+        throw new Error(detail || say().mcp.toolFailed);
     }
 
     const text = (result?.content || [])

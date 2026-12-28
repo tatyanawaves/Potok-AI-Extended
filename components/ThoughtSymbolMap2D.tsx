@@ -33,11 +33,19 @@ const categoryColors: Record<SymbolCategory, string> = {
     general: '#64748b'
 };
 
-const categoryNamesRu: Record<SymbolCategory, string> = {
-    scientific: 'наука', cultural: 'культура', abstract: 'абстракция', literary: 'литература',
-    concrete: 'предметы', action: 'действие', technological: 'технологии', emotional: 'эмоции',
-    nature: 'природа', temporal: 'время', mystery: 'тайна', cosmic: 'космос', social: 'общество',
-    mathematical: 'математика', mythical: 'мифы', biological: 'биология', general: 'прочее'
+const CATEGORY_NAMES: Record<'ru' | 'kk', Record<SymbolCategory, string>> = {
+    ru: {
+        scientific: 'наука', cultural: 'культура', abstract: 'абстракция', literary: 'литература',
+        concrete: 'предметы', action: 'действие', technological: 'технологии', emotional: 'эмоции',
+        nature: 'природа', temporal: 'время', mystery: 'тайна', cosmic: 'космос', social: 'общество',
+        mathematical: 'математика', mythical: 'мифы', biological: 'биология', general: 'прочее'
+    },
+    kk: {
+        scientific: 'ғылым', cultural: 'мәдениет', abstract: 'абстракция', literary: 'әдебиет',
+        concrete: 'заттар', action: 'әрекет', technological: 'технология', emotional: 'сезім',
+        nature: 'табиғат', temporal: 'уақыт', mystery: 'құпия', cosmic: 'ғарыш', social: 'қоғам',
+        mathematical: 'математика', mythical: 'мифтер', biological: 'биология', general: 'басқа'
+    }
 };
 
 type Neighbourhood = Map<string, Array<{ id: string, weight: number }>>;
@@ -46,7 +54,7 @@ const idOf = (end: string | { id: string }): string => typeof end === 'string' ?
 
 const ThoughtSymbolMap2D: React.FC<ThoughtSymbolMap2DProps> = ({ thoughts, language = 'ru', symbolWeights }) => {
     const t = translations[language] as any;
-    const categoryLabel = (c: SymbolCategory) => language === 'en' ? c : categoryNamesRu[c];
+    const categoryLabel = (c: SymbolCategory) => language === 'en' ? c : CATEGORY_NAMES[language === 'kk' ? 'kk' : 'ru'][c];
 
     const fgRef = useRef<ForceGraphMethods>();
     const containerRef = useRef<HTMLDivElement>(null);

@@ -11,6 +11,7 @@ import { KnowledgeDoc, MAX_BOARD_CHUNKS } from '../services/knowledgeCore';
 import { subscribeToKnowledge, addToKnowledge, removeFromKnowledge } from '../services/knowledge';
 import { auth } from '../services/firebase';
 import DocumentAnalysis from './boards/DocumentAnalysis';
+import { say } from '../services/uiMessages';
 
 /**
  * What the bots remember, made visible: the running summary of this channel
@@ -65,7 +66,7 @@ const MemoryPanel: React.FC<MemoryPanelProps> = ({ boardId, channelId, isOwner, 
     const handleAdd = () => run(async () => {
         const text = draft.trim();
         if (!text) return;
-        await addNote(boardId, { text, author: settings.agentName || 'человек', channelId }, settings);
+        await addNote(boardId, { text, author: settings.agentName || say(settings.language).boards.person, channelId }, settings);
         setDraft('');
     });
 

@@ -10,6 +10,7 @@ import {
 } from '../../services/calcCore';
 import { deleteCalculation, loadCalcData, recordCheck, saveCalculation, subscribeToCalculations } from '../../services/calculations';
 import { useConfirm } from '../Confirm';
+import { dateText } from '../../services/dateText';
 
 /** Numbers from a paper with the data and formula behind them, for others to repeat. */
 
@@ -288,7 +289,7 @@ const Calculations: React.FC<{ board: Board, settings: AISettings, onClose: () =
         setError('');
         try { await deleteCalculation(boardId, entry); } catch (e) { fail(e); }
     };
-    const when = (at: number) => new Date(at).toLocaleString(settings.language || 'ru', { dateStyle: 'medium', timeStyle: 'short' });
+    const when = (at: number) => dateText(at, settings.language, { year: true, time: true });
     const shared = { boardId, t, name: settings.agentName };
 
     return createPortal(

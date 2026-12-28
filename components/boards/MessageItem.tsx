@@ -12,6 +12,7 @@ import { auth } from '../../services/firebase';
 import { extractCodeFiles, CodeFile } from '../../services/codeSave';
 import { runnableBlocks, parseTerminalCommand } from '../../services/terminal';
 import { formatTokens, formatCost } from '../../services/usage';
+import { say } from '../../services/uiMessages';
 
 /** One message in a board channel: author, marks, text, files, terminal, tools, model. */
 
@@ -43,15 +44,11 @@ const tokenBreakdown = (msg: BoardMessage, language?: string): string | undefine
     const d = msg.tokenDetail;
     if (!d) return undefined;
     const n = (x: number) => formatTokens(x);
-    if (language === 'en') return [
-        d.requests ? `Model requests: ${d.requests}` : '',
-        `Sent to the model: ${n(d.prompt)}${d.cached ? ` (${n(d.cached)} from cache)` : ''}`,
-        `Model output: ${n(d.completion)}${d.reasoning ? ` (${n(d.reasoning)} of it thinking)` : ''}`
-    ].filter(Boolean).join('\n');
+    const said = say(language).bot;
     return [
-        d.requests ? `Запросов к модели: ${d.requests}` : '',
-        `Отправлено модели: ${n(d.prompt)}${d.cached ? ` (из кэша ${n(d.cached)})` : ''}`,
-        `Ответ модели: ${n(d.completion)}${d.reasoning ? ` (из них размышления ${n(d.reasoning)})` : ''}`
+        d.requests ? said.requests(d.requests) : '',
+        said.sent(n(d.prompt)) + (d.cached ? said.cached(n(d.cached)) : ''),
+        said.output(n(d.completion)) + (d.reasoning ? said.thinking(n(d.reasoning)) : '')
     ].filter(Boolean).join('\n');
 };
 

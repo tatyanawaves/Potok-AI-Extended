@@ -5,6 +5,7 @@ import {
 import type { DocumentReference, Firestore, Query, QueryDocumentSnapshot } from 'firebase/firestore';
 import type { MessageAttachment } from '../types';
 import { filesOf } from './retentionCore.ts';
+import { say } from './uiMessages.ts';
 
 const PAGE_SIZE = 40;
 
@@ -56,7 +57,7 @@ async function stopTasks(tasks: Query) {
             cursor = page.docs[page.size - 1];
         }
         if (!active) return;
-        if (Date.now() >= deadline) throw new Error('Задачи ещё останавливаются. Повторите удаление после их завершения.');
+        if (Date.now() >= deadline) throw new Error(say().boards.tasksStopping);
         await new Promise(resolve => setTimeout(resolve, 1000));
     }
 }

@@ -5,6 +5,8 @@
  * from the server alike.
  */
 
+import { say } from './uiMessages';
+
 export const DEFAULT_DAILY_REQUESTS = 300;
 
 /** 0 or less means no ceiling. */
@@ -14,8 +16,7 @@ export const dailyLimitOf = (settings?: { dailyRequestLimit?: number }): number 
 export const overLimit = (used: number, limit: number): boolean => limit > 0 && used >= limit;
 
 /** Worded so isFatalProviderError stops a task on it: retrying cannot help today. */
-export const limitMessage = (limit: number): string =>
-    `Дневной лимит запросов Potok исчерпан (${limit}). Его можно поднять или снять в Настройках.`;
+export const limitMessage = (limit: number, language?: string): string => say(language).model.potokLimit(limit);
 
 /** The days map with one more request added to `day`. */
 export const addToDay = (

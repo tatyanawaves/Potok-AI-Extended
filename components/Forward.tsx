@@ -9,6 +9,7 @@ import {
     ForwardPayload, ForwardTarget, ForwardDestinations, ForwardResult,
     loadForwardDestinations, forwardItem, targetKey, targetLabel, describeOrigin, isEmptyPayload
 } from '../services/forward';
+import { say } from '../services/uiMessages';
 
 /**
  * Forwarding from anywhere to anywhere.
@@ -71,7 +72,7 @@ export const ForwardButton: React.FC<{
     payload: () => ForwardPayload;
     title?: string;
     className?: string;
-}> = ({ payload, title = 'Переслать', className = '' }) => {
+}> = ({ payload, title = say().feed.forward, className = '' }) => {
     const forward = useForward();
 
     return (

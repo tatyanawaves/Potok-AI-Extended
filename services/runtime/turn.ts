@@ -14,6 +14,7 @@ import { textToolCalls } from '../textToolCalls';
 import { orchestratorLabels } from '../orchestratorCore';
 import { plainReply } from '../replyText';
 import { searchResearch } from '../researchCore';
+import { say } from '../uiMessages';
 
 /** Every tool name: for markup left in a final reply, whatever tool it names. */
 const ANY_TOOL = { has: () => true };
@@ -34,7 +35,6 @@ const ANY_TOOL = { has: () => true };
  * built on the stump. A message this long is still far from Firestore's limit.
  */
 const MAX_REPLY_LENGTH = 8000;
-const TRUNCATION_NOTE = '\n\n…(ответ обрезан — попросите бота продолжить)';
 /** Tool output is untrusted and can be huge; cap what reaches the model. */
 const MAX_TOOL_RESULT_LENGTH = 6000;
 /**
@@ -294,12 +294,14 @@ export const contextMessage = (memory: string, inputs?: Assignment['inputs']): s
 };
 
 /** The bot's text, or a visible note that there was none. */
-export const replyOrNotice = (content: string | null | undefined): string => {
+export const replyOrNotice = (content: string | null | undefined, language?: string): string => {
+    const said = say(language).bot;
     const text = plainReply(content).trim();
-    if (!text) return '⚠️ Модель вернула пустой ответ. Попробуйте ещё раз или выберите другую модель в настройках.';
+    if (!text) return `⚠️ ${said.empty}`;
+    const cut = `\n\n${said.cut}`;
     return text.length <= MAX_REPLY_LENGTH
         ? text
-        : text.substring(0, MAX_REPLY_LENGTH - TRUNCATION_NOTE.length) + TRUNCATION_NOTE;
+        : text.substring(0, MAX_REPLY_LENGTH - cut.length) + cut;
 };
 
 // --- One turn -------------------------------------------------------------------
@@ -529,9 +531,9 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
             // Out of tool rounds, a model may still print a call: not a reply to show.
             const { calls, rest } = textToolCalls(completion.content, ANY_TOOL);
             const reply = calls.length
-                ? `${rest ? `${rest}\n\n` : ''}⚠️ ${agent.name} исчерпал лимит шагов с инструментами (${MAX_TOOL_ROUNDS}) и не закончил. Напишите «продолжай» — он продолжит с того места.`
+                ? `${rest ? `${rest}\n\n` : ''}⚠️ ${say(settings.language).bot.outOfSteps(agent.name, MAX_TOOL_ROUNDS)}`
                 : completion.content;
-            return { reply: replyOrNotice(reply), modelName: completion.model, toolsUsed, terminal, usage };
+            return { reply: replyOrNotice(reply, settings.language), modelName: completion.model, toolsUsed, terminal, usage };
         }
 
         messages.push({
@@ -613,7 +615,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         lastRound = [...results, messages[messages.length - results.length - 1]];
     }
 
-    return { reply: replyOrNotice(null), modelName: model, toolsUsed, terminal, usage };
+    return { reply: replyOrNotice(null, settings.language), modelName: model, toolsUsed, terminal, usage };
 };
 
 export interface TurnSummary {
@@ -653,7 +655,7 @@ export const runAndPostTurn = async (options: TurnOptions): Promise<TurnSummary>
             authorId: agent.id,
             authorName: agent.name,
             authorType: 'agent',
-            content: `⚠️ ${agent.name} не смог ответить: ${error instanceof Error ? error.message : String(error)}`,
+            content: `⚠️ ${say(settings.language).bot.failed(agent.name, error instanceof Error ? error.message : String(error))}`,
             isAgentReply: true,
             modelName: agent.model || modelOf(settings)
         }).catch(() => { });
@@ -773,7 +775,7 @@ Respond ONLY in JSON: {"name": "...", "systemPrompt": "...", "toolHint": "..."}`
     }, settings);
 
     const data = extractJson<Partial<BotDesign>>(result.content);
-    if (!data?.systemPrompt) throw new Error('Модель не вернула описание бота — попробуйте ещё раз');
+    if (!data?.systemPrompt) throw new Error(say(settings.language).bot.noDesign);
 
     return {
         name: mentionableName(String(data.name || 'Bot')) || 'Bot',

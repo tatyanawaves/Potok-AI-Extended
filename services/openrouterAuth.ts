@@ -7,6 +7,8 @@
  *   3. finishOpenRouterLogin — exchange the code (with the verifier) for a key
  */
 
+import { say } from './uiMessages';
+
 const VERIFIER_KEY = 'potok_openrouter_verifier';
 
 const b64url = (bytes: Uint8Array) =>
@@ -42,6 +44,6 @@ export const finishOpenRouterLogin = async (): Promise<string | null> => {
         body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' })
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.key) throw new Error(`OpenRouter не выдал ключ: ${data?.error?.message || response.status}`);
+    if (!response.ok || !data.key) throw new Error(say().server.noOpenRouterKey(data?.error?.message || String(response.status)));
     return data.key as string;
 };

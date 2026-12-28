@@ -4,6 +4,7 @@ import { SandboxProvider, SANDBOX_NAMES, sandboxKeyStatus, sandboxUrl, workerUrl
 import { RunRequest, terminalEntryOf, toolCallFor } from './terminal';
 import { TerminalEntry } from '../types';
 import { boardScoped } from './runtime/turn';
+import { say } from './uiMessages';
 
 /**
  * Runs what a person typed (/sh, /py, /js) or pressed ▶ on, in their own
@@ -21,9 +22,6 @@ export const sandboxProvider = async (): Promise<SandboxProvider | null> => {
     return (['daytona', 'e2b'] as SandboxProvider[]).find(p => keys[p]) || null;
 };
 
-export const NO_SANDBOX = 'Нужна облачная песочница: добавьте ключ E2B или Daytona в Настройках. '
-    + 'Команды выполняются в ней, а не на компьютере.';
-
 /**
  * Runs the requests one after another in one sandbox, so a later one sees
  * the files and packages of an earlier one. A failure is recorded in its
@@ -32,7 +30,7 @@ export const NO_SANDBOX = 'Нужна облачная песочница: до�
 export const runInSandbox = async (requests: RunRequest[], boardId: string): Promise<{ provider: string, entries: TerminalEntry[] }> => {
     const user = auth.currentUser;
     const provider = await sandboxProvider();
-    if (!user || !provider) throw new Error(NO_SANDBOX);
+    if (!user || !provider) throw new Error(say().server.noSandbox);
 
     const token = await user.getIdToken();
     const connection = await connect(boardScoped(sandboxUrl(provider), boardId), token);

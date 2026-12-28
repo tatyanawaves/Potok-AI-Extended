@@ -1,5 +1,6 @@
 import { auth } from './firebase';
 import { PIPEDREAM_WORKER_URL, isPipedreamConfigured, listConnectedAccounts, searchApps, toolServerUrlFor } from './pipedream';
+import { say } from './uiMessages';
 
 /**
  * Tool servers the app knows how to offer, and connecting the ones that need
@@ -10,14 +11,14 @@ export const workerUrl = PIPEDREAM_WORKER_URL;
 
 const post = async (path: string, body: unknown): Promise<any> => {
     const user = auth.currentUser;
-    if (!user || !workerUrl) throw new Error('Коннекторы недоступны');
+    if (!user || !workerUrl) throw new Error(say().server.noConnectors);
     const response = await fetch(`${workerUrl}${path}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Сервер ответил ${response.status}`);
+    if (!response.ok) throw new Error(data.error || say().server.answered(response.status));
     return data;
 };
 
@@ -85,7 +86,7 @@ export const previewPort = async (board: string, port: number): Promise<string> 
 
 export const downloadFromMachine = async (board: string, path: string): Promise<Blob> => {
     const user = auth.currentUser;
-    if (!user || !workerUrl) throw new Error('Коннекторы недоступны');
+    if (!user || !workerUrl) throw new Error(say().server.noConnectors);
     const response = await fetch(`${workerUrl}/machine`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
@@ -93,7 +94,7 @@ export const downloadFromMachine = async (board: string, path: string): Promise<
     });
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || `Сервер ответил ${response.status}`);
+        throw new Error(data.error || say().server.answered(response.status));
     }
     return response.blob();
 };

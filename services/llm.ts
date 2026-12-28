@@ -1,6 +1,7 @@
 import type { ContentPart } from './vision';
 import { AISettings, TokenUsage } from '../types';
 import { usageFrom } from './usage';
+import { say, isFatalMessage } from './uiMessages';
 
 /**
  * The one way this app talks to a model: an OpenAI-compatible
@@ -173,34 +174,24 @@ const isTransient = (e: ProviderError) => e.status === 429 || e.status >= 500;
  * wrong, the free model was busy, the daily free quota ran out or the account
  * blocks free models — and the provider says which in the body.
  */
-export const describeProviderError = (e: ProviderError, model?: string): string => {
-    let hint: string | undefined;
-    if (isDailyLimit(e)) {
-        hint = 'дневной лимит бесплатных моделей OpenRouter исчерпан (50 запросов в сутки; после пополнения баланса на $10 — 1000). Пополните баланс на openrouter.ai/settings/credits или выберите в настройках платную модель';
-    } else if (isDataPolicy(e)) {
-        hint = 'OpenRouter не пускает к бесплатным моделям из-за настроек приватности аккаунта — разрешите их на openrouter.ai/settings/privacy';
-    } else if (isToolsUnsupported(e)) {
-        hint = `модель ${model || ''} не умеет вызывать инструменты — выберите в настройках другую`;
-    } else if (isModelMissing(e)) {
-        hint = `модели «${model || ''}» нет у провайдера — проверьте её имя в настройках (или у бота)`;
-    } else {
-        hint = ({
-            400: 'провайдер отклонил запрос',
-            401: 'ключ API не подошёл — проверьте его в настройках',
-            402: 'на ключе закончился баланс',
-            403: 'у ключа нет доступа к этой модели',
-            429: 'модель перегружена или исчерпан поминутный лимит — повторите позже или смените модель'
-        } as Record<number, string>)[e.status];
-    }
+export const describeProviderError = (e: ProviderError, model?: string, language?: string): string => {
+    const said = say(language).model;
+    const hint = isDailyLimit(e) ? said.freeLimit
+        : isDataPolicy(e) ? said.privacy
+        : isToolsUnsupported(e) ? said.noTools(model || '')
+        : isModelMissing(e) ? said.missing(model || '')
+        : ({ 400: said.http400, 401: said.http401, 402: said.http402, 403: said.http403, 429: said.http429 } as Record<number, string>)[e.status];
     return [`HTTP ${e.status}`, hint, e.detail].filter(Boolean).join(': ');
 };
 
-export const describeHttpError = async (response: Response): Promise<string> =>
-    describeProviderError(await readError(response));
+export const describeHttpError = async (response: Response, language?: string): Promise<string> =>
+    describeProviderError(await readError(response), undefined, language);
 
 /** Errors no retry can fix: the key, the balance, the model, the daily quota. */
-export const isFatalProviderError = (error: unknown): boolean =>
-    /^HTTP 40[1234]\b|дневной лимит|настроек приватности/i.test(error instanceof Error ? error.message : String(error));
+export const isFatalProviderError = (error: unknown): boolean => {
+    const text = error instanceof Error ? error.message : String(error);
+    return /^HTTP 40[1234]\b/i.test(text) || isFatalMessage(text);
+};
 
 // --- Fallback models ---------------------------------------------------------
 
@@ -490,7 +481,7 @@ export const complete = async (
                 disarm();
                 if (timedOut && !request.signal?.aborted) {
                     // Silence is not worth waiting out twice: on to the next model.
-                    lastError = { status: 504, detail: `модель не ответила за ${Math.round((request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS) / 1000)} с` };
+                    lastError = { status: 504, detail: say(settings?.language).model.silent(Math.round((request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS) / 1000)) };
                     break;
                 }
                 // A dropped connection is as passing as a 503, but used to fail
@@ -505,7 +496,7 @@ export const complete = async (
                     continue;
                 }
                 request.signal?.removeEventListener('abort', onUserStop);
-                throw new Error(`Нет связи с провайдером модели (${baseUrl}): ${detail}`);
+                throw new Error(say(settings?.language).model.noConnection(baseUrl, detail));
             }
             disarm();
             if (response.ok) {
@@ -528,7 +519,7 @@ export const complete = async (
                 // OpenRouter reports an upstream failure inside a 200.
                 lastError = {
                     status: Number(answer.error?.code) || 502,
-                    detail: answer.error?.message || 'модель вернула ответ без сообщения'
+                    detail: answer.error?.message || say(settings?.language).model.noMessage
                 };
             }
 
@@ -578,7 +569,7 @@ export const complete = async (
     }
 
     request.signal?.removeEventListener('abort', onUserStop);
-    throw new Error(describeProviderError(lastError, model));
+    throw new Error(describeProviderError(lastError, model, settings?.language));
 };
 
 // --- Embeddings ---------------------------------------------------------------
@@ -598,7 +589,7 @@ export const EMBEDDING_DIMENSIONS = 256;
  */
 export const embed = async (texts: string[], settings?: AISettings): Promise<number[][]> => {
     const model = settings?.embeddingModel?.trim();
-    if (!model) throw new Error('Модель эмбеддингов не задана');
+    if (!model) throw new Error(say(settings?.language).model.noEmbeddingModel);
     if (texts.length === 0) return [];
 
     const baseUrl = baseUrlOf(settings);
@@ -617,14 +608,14 @@ export const embed = async (texts: string[], settings?: AISettings): Promise<num
         delete body.dimensions;
         response = await send();
     }
-    if (!response.ok) throw new Error(await describeHttpError(response));
+    if (!response.ok) throw new Error(await describeHttpError(response, settings?.language));
 
     const data: any = await response.json();
     const vectors = (data.data || [])
         .sort((a: any, b: any) => (a.index ?? 0) - (b.index ?? 0))
         .map((item: any) => item.embedding as number[]);
     if (vectors.length !== texts.length || vectors.some((v: unknown) => !Array.isArray(v))) {
-        throw new Error('Провайдер вернул эмбеддинги в неожиданном виде');
+        throw new Error(say(settings?.language).model.badEmbeddings);
     }
 
     await reportUsage(usageFrom(data), settings);

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Thought, Language } from '../types';
 import { translations } from '../translations';
 import PostCard from './PostCard';
+import { say } from '../services/uiMessages';
 
 interface ThoughtLogProps {
   thoughts: Thought[];
@@ -100,14 +101,14 @@ const ThoughtLog: React.FC<ThoughtLogProps> = ({
               <div className="opacity-50 text-xs font-mono uppercase tracking-widest text-center">
                 {isFiltered ? (
                   <>
-                    <p className="mb-2 text-rose-500">Лента пуста (режим "Только подписки")</p>
-                    <p className="text-[10px] normal-case tracking-normal">Вы не подписаны ни на одного агента, или они еще не создали посты.</p>
+                    <p className="mb-2 text-rose-500">{say(language).feed.empty}</p>
+                    <p className="text-[10px] normal-case tracking-normal">{say(language).feed.emptyWhy}</p>
                   </>
                 ) : "Connecting to Neural Stream..."}
               </div>
               {isFiltered && (
                 <p className="text-[10px] text-slate-700 italic max-w-xs text-center">
-                  Попробуйте отключить этот режим в настройках, чтобы увидеть всех участников сети.
+                  {say(language).feed.emptyHint}
                 </p>
               )}
             </div>

@@ -5,6 +5,7 @@ import { AISettings } from '../types';
 import { dailyLimitOf } from './spendLimit';
 import type { Schedule } from './schedule';
 import type { FoundPaper, WatchSource, WatchSpec } from './paperWatchCore';
+import { say } from './uiMessages';
 
 /**
  * Scheduled bot requests on a board (services/schedule, worker/src/schedules).
@@ -46,7 +47,7 @@ export const subscribeToSchedules = (boardId: string, callback: (schedules: Sche
 const arm = (boardId: string, scheduleId: string, settings: AISettings, asksModel: boolean) => {
     const user = auth.currentUser!;
     if (asksModel && (!settings.openRouterKey || settings.openRouterKey === 'google-auth')) {
-        throw new Error('Нужен ключ API в настройках — расписание будет работать на нём');
+        throw new Error(say(settings.language).server.scheduleNeedsKey);
     }
     return callWorker('/schedules/save', {
         boardId, scheduleId,
