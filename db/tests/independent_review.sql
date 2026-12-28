@@ -109,7 +109,8 @@ BEGIN
   key := gen_random_uuid();
   PERFORM independent_review.dispatch(organizer,'propose',rid,key,'{"answer":"A","rationale":"Method targets final claim."}');
   PERFORM independent_review.dispatch(organizer,'propose',rid,key,'{"answer":"A","rationale":"Method targets final claim."}');
-  PERFORM independent_review.dispatch(a,'approve',rid,gen_random_uuid(),'{"approved":true}');
+  view := independent_review.dispatch(a,'approve',rid,gen_random_uuid(),'{"approved":true}');
+  IF jsonb_array_length(view->'approvals') <> 1 THEN RAISE EXCEPTION 'single approval state incorrect'; END IF;
   view := independent_review.dispatch(b,'approve',rid,gen_random_uuid(),'{"approved":true}');
   IF jsonb_array_length(view->'approvals') <> 2 OR view#>'{submissions,0,evaluation}' IS DISTINCT FROM original THEN
     RAISE EXCEPTION 'resolution/approval damaged original';
@@ -132,20 +133,24 @@ BEGIN
   IF independent_review.dispatch(a,'get',rid,NULL,'{}')->>'archivedAt' IS NULL THEN
     RAISE EXCEPTION 'archive status missing';
   END IF;
+  BEGIN
+    PERFORM independent_review.dispatch(a,'discuss',rid,gen_random_uuid(),'{"text":"Attempted write after archive"}');
+    RAISE EXCEPTION 'archived review allowed a write';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
 
   setup := jsonb_set(setup,'{snapshot}',
-    '{"kind":"calculation","text":"−2, −1, 0, 1 °C. Original: <0 °C = 2/4","version":"temperatures-v1","instruction":"Count values below threshold","sources":"Four synthetic temperatures, v1","categories":["count"]}');
+    '{"kind":"calculation","text":"19.9, 20.0, 20.1 °C. Original: >20 °C = 1/3","version":"temperatures-v1","instruction":"Count values strictly above 20 °C","sources":"Three synthetic temperatures, v1","categories":["count"]}');
   calc := (independent_review.dispatch(organizer,'create',NULL,gen_random_uuid(),setup)->>'id')::uuid;
   PERFORM independent_review.dispatch(a,'accept',calc,gen_random_uuid(),'{}');
   PERFORM independent_review.dispatch(b,'accept',calc,gen_random_uuid(),'{}');
-  PERFORM independent_review.dispatch(a,'submit',calc,gen_random_uuid(),'{"answer":"2/4","condition":"<0","sources":"temperatures-v1","rationale":"−2 and −1"}');
-  PERFORM independent_review.dispatch(b,'submit',calc,gen_random_uuid(),'{"answer":"3/4","condition":"≤0","sources":"temperatures-v1","rationale":"−2, −1 and 0"}');
+  PERFORM independent_review.dispatch(a,'submit',calc,gen_random_uuid(),'{"answer":"1/3","condition":">20","sources":"temperatures-v1","rationale":"Only 20.1"}');
+  PERFORM independent_review.dispatch(b,'submit',calc,gen_random_uuid(),'{"answer":"2/3","condition":">=20","sources":"temperatures-v1","rationale":"20.0 and 20.1"}');
   view := independent_review.dispatch(organizer,'reveal',calc,gen_random_uuid(),'{"confirmed":true}');
-  IF view#>>'{snapshot,version}' <> 'temperatures-v1' OR view#>>'{snapshot,text}' NOT LIKE '%2/4' OR
-     view#>>'{submissions,0,evaluation,answer}' <> '2/4' OR view#>>'{submissions,1,evaluation,answer}' <> '3/4' THEN
+  IF view#>>'{snapshot,version}' <> 'temperatures-v1' OR view#>>'{snapshot,text}' NOT LIKE '%1/3' OR
+     view#>>'{submissions,0,evaluation,answer}' <> '1/3' OR view#>>'{submissions,1,evaluation,answer}' <> '2/3' THEN
     RAISE EXCEPTION 'calculation source version or answers changed';
   END IF;
-  PERFORM independent_review.dispatch(organizer,'propose',calc,gen_random_uuid(),'{"answer":"3/4","rationale":"Changed condition."}');
+  PERFORM independent_review.dispatch(organizer,'propose',calc,gen_random_uuid(),'{"answer":"2/3","rationale":"Changed condition from strictly above to at least 20."}');
   PERFORM independent_review.dispatch(b,'approve',calc,gen_random_uuid(),'{"approved":true}');
   view := independent_review.dispatch(a,'approve',calc,gen_random_uuid(),'{"approved":false}');
   IF view#>'{approvals,0,approved}' IS DISTINCT FROM 'false'::jsonb THEN
