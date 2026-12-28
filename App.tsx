@@ -1339,7 +1339,8 @@ const App: React.FC = () => {
       {/* Progress belongs where it can be seen: the analysis keeps running
           while the user reads the feed, and it can be stopped from here. */}
       {(taskNotices.notices.length > 0 || mentionNotices.notices.length > 0) && (
-        <div className="fixed bottom-4 left-4 z-[140] space-y-2 max-w-[calc(100vw-2rem)] w-80">
+        // Under the dialogs: a notice must not cover the buttons of an open one.
+        <div className="fixed bottom-4 left-4 z-[85] space-y-2 max-w-[calc(100vw-2rem)] w-80">
           {mentionNotices.notices.slice(0, 3).map(notice => (
             <div key={notice.id} className="flex items-start gap-2 rounded-xl border border-cyan-500/40 px-3 py-2.5 text-xs shadow-2xl backdrop-blur bg-slate-900/95 text-cyan-50">
               <button onClick={() => { mentionNotices.markRead(notice.id); navigate(mentionLink(notice)); }} className="flex-1 text-left leading-relaxed hover:underline min-w-0">
