@@ -11,8 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { initializeTestEnvironment, RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDocs, collection } from 'firebase/firestore';
 import { FirestoreRest, restAgentStore } from '../../worker/src/firestoreRest';
-import { runAndPostTurn, resetToolConnections } from '../../services/runtime/turn';
-import { setMcpFetch } from '../../services/mcp';
+import { runAndPostTurn } from '../../services/runtime/turn';
+import { McpClient } from '../../services/mcp';
 import { botIdsOf } from '../../services/mentions';
 import type { BoardMember } from '../../types';
 
@@ -20,6 +20,10 @@ const PROJECT = 'demo-two-users';
 const [HOST, PORT] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
 const BOT = '7f0c2d1e-3a4b-4c5d-8e9f-0a1b2c3d4e5f';
 const TOOLS = 'https://box.test/mcp';
+
+/** The transport the tool clients below use; a test swaps it for a fake server. */
+let mcpFetch = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+const setMcpFetch = (fn: typeof mcpFetch) => { mcpFetch = fn; };
 
 let env: RulesTestEnvironment;
 const realFetch = globalThis.fetch;
@@ -42,6 +46,7 @@ beforeEach(async () => {
     await env.clearFirestore();
     await env.withSecurityRulesDisabled(async context => {
         const db = context.firestore();
+        for (const uid of ['alice', 'bob']) await setDoc(doc(db, 'entitlements', uid), { proUntilMs: Date.now() + 3600_000 });
         await setDoc(doc(db, 'boards/b1'), { name: 'Team', ownerId: 'alice', members, memberIds: members.map(m => m.id), botIds: botIdsOf(members), createdAt: 1 });
         await setDoc(doc(db, 'boards/b1/channels/c1'), { boardId: 'b1', name: 'general', createdAt: 1 });
         await setDoc(doc(db, 'boards/b1/channels/c1/messages/m1'), {
@@ -53,7 +58,6 @@ beforeEach(async () => {
 
 afterEach(() => {
     globalThis.fetch = realFetch;
-    resetToolConnections();
     setMcpFetch((url, init) => fetch(url, init));
 });
 
@@ -68,8 +72,8 @@ const tokenFor = (uid: string) => {
 };
 
 const storeFor = (uid: string) => restAgentStore(
-    new FirestoreRest({ projectId: PROJECT, apiKey: 'unused', firestoreEmulatorHost: `${HOST}:${PORT}` }, { get: async () => tokenFor(uid) } as any),
-    { toolToken: async () => undefined, scope: uid }
+    new FirestoreRest({ projectId: PROJECT, firestoreEmulatorHost: `${HOST}:${PORT}` }, { get: async () => tokenFor(uid) } as any),
+    { mcp: new McpClient(async () => undefined, (url, init) => mcpFetch(url, init)), scope: uid }
 );
 
 /** The model asks for a shell command once, then answers; Firestore traffic goes through. */

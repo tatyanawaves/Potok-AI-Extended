@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import worker, { type Env } from '../worker/src/index';
+import { createMockUserToken } from '@firebase/util';
 import { mayAccessConversation, conversationOfKey, keyFor, boardKeyFor, boardOfKey } from '../worker/src/files';
 
 const A = 'QWnFDPg4ElP0deecnCfJot2ttyf1';
@@ -82,5 +84,41 @@ describe('board keys', () => {
     it('rejects a key outside both namespaces', () => {
         expect(boardOfKey('secrets/x.png')).toBeNull();
         expect(conversationOfKey('secrets/x.png')).toBeNull();
+    });
+});
+
+describe('scoped R2 cleanup', () => {
+    it('purges only the locked channel as its owner, including unlinked uploads', async () => {
+        const keys = new Set(['board/demo/channels/a/file', 'board/demo/channels/ab/file', 'board/demo/legacy']);
+        const bucket = {
+            list: async ({ prefix }: { prefix: string }) => ({
+                objects: [...keys].filter(key => key.startsWith(prefix)).map(key => ({ key }))
+            }),
+            delete: async (page: string[]) => page.forEach(key => keys.delete(key))
+        };
+        const env = {
+            ALLOWED_ORIGINS: '', AUTH_EMULATOR_HOST: 'localhost', FIREBASE_PROJECT_ID: 'demo-potok', FILES: bucket
+        } as unknown as Env;
+        let locked = false;
+        vi.stubGlobal('fetch', async (url: string) => Response.json({
+            fields: url.endsWith('/boards/demo') ? { ownerId: { stringValue: 'owner' } }
+                : { deleting: { booleanValue: locked } },
+            name: url
+        }));
+        const purge = (uid: string) => worker.fetch(new Request('http://localhost/files/purge', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${createMockUserToken({ sub: uid }, 'demo-potok')}` },
+            body: JSON.stringify({ boardId: 'demo', channelId: 'a' })
+        }), env);
+        try {
+            expect((await purge('owner')).status).toBe(403);
+            locked = true;
+            expect((await purge('member')).status).toBe(403);
+            expect(await (await purge('owner')).json()).toEqual({ done: false });
+            expect(await (await purge('owner')).json()).toEqual({ done: true });
+            expect([...keys]).toEqual(['board/demo/channels/ab/file', 'board/demo/legacy']);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });

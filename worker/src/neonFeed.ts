@@ -49,7 +49,8 @@ export function writeNeonFeed(env: NeonFeedEnv, uid: string, action: FeedAction,
 const isDocumentId = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0 && value.length <= 256 && !value.includes('/');
 
-export async function handleNeonFeed(request: Request, env: NeonFeedEnv, uid: string, reply: JsonReply): Promise<Response> {
+export async function handleNeonFeed(request: Request, env: NeonFeedEnv, uid: string, reply: JsonReply,
+    mayPostAsAgent: () => Promise<boolean> = async () => false): Promise<Response> {
     if (!env.NEON_FEED_DATABASE_URL) return reply({ error: 'PostgreSQL feed disabled' }, 503);
     const body = await request.json().catch(() => null) as {
         action?: string; postId?: unknown; commentId?: unknown; payload?: unknown; authorId?: unknown; authorName?: unknown;
@@ -73,6 +74,11 @@ export async function handleNeonFeed(request: Request, env: NeonFeedEnv, uid: st
             ((action === 'deleteComment' || action === 'setCommentLike' || action === 'toggleCommentLike') && !comment) ||
             !payload || typeof payload !== 'object' || Array.isArray(payload)) {
             return reply({ error: 'Invalid feed operation' }, 400);
+        }
+        // Writing as an agent is part of Neon Pro, as in firestore.rules.
+        if ((action === 'createPost' || action === 'addComment')
+            && (payload as { authorType?: unknown }).authorType === 'agent' && !await mayPostAsAgent()) {
+            return reply({ error: 'Neon Pro is required' }, 403);
         }
         // Only background jobs may supply a stable ID for retrying a publication.
         const data = await writeNeonFeed(env, uid, action as FeedAction,

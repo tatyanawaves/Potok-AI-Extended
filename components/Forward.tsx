@@ -133,10 +133,19 @@ const ForwardDialog: React.FC<ForwardDialogProps> = ({ payload, settings, follow
         const term = filter.trim();
         if (!term) { setPeople([]); return; }
 
-        const timer = window.setTimeout(() => {
-            searchProfiles(term, uid).then(setPeople).catch(() => setPeople([]));
+        const request = new AbortController();
+        const timer = window.setTimeout(async () => {
+            try {
+                const profiles = await searchProfiles(term, uid, request.signal);
+                if (!request.signal.aborted) setPeople(profiles);
+            } catch {
+                if (!request.signal.aborted) setPeople([]);
+            }
         }, 300);
-        return () => window.clearTimeout(timer);
+        return () => {
+            request.abort();
+            window.clearTimeout(timer);
+        };
     }, [filter, uid]);
 
     useEffect(() => {

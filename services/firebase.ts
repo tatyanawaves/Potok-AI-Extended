@@ -1,6 +1,6 @@
 
 import { initializeApp } from 'firebase/app';
-import { getFirestore, connectFirestoreEmulator, collection, addDoc, query, where, onSnapshot, orderBy, limit, doc, updateDoc, getDoc, setDoc, getDocs, increment, arrayUnion, arrayRemove, deleteDoc } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, collection, addDoc, query, where, onSnapshot, orderBy, limit, documentId, startAfter, doc, updateDoc, getDoc, setDoc, getDocs, increment, arrayUnion, arrayRemove, deleteDoc } from 'firebase/firestore';
 import { getAuth, connectAuthEmulator, GoogleAuthProvider, TwitterAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { getAnalytics } from "firebase/analytics";
 import { Comment } from '../types';
@@ -287,27 +287,33 @@ export const getUserProfileByName = async (name: string): Promise<Record<string,
     return null;
 };
 
-/**
- * Finds profiles by name.
- *
- * Filtered in the client rather than with a Firestore range query: those are
- * case-sensitive and would miss "neo" for "Neo". The network is small enough
- * that fetching a page and filtering here is both correct and cheap; past a
- * few thousand profiles this needs a lowercased field to query on instead.
- */
+/** Search all pages so substring matching also covers profiles created before any search index. */
 export const searchProfiles = async (
     term: string,
-    excludeUid?: string
+    excludeUid?: string,
+    signal?: AbortSignal
 ): Promise<Array<Record<string, any>>> => {
-    const snapshot = await getDocs(query(usersRef, limit(200)));
     const needle = term.trim().toLowerCase();
-
-    return snapshot.docs
-        .map(d => ({ ...d.data(), uid: d.id }) as Record<string, any>)
-        .filter(profile => profile.agentName && profile.uid !== excludeUid)
-        .filter(profile => !needle || String(profile.agentName).toLowerCase().includes(needle))
-        .sort((a, b) => String(a.agentName).localeCompare(String(b.agentName)))
-        .slice(0, 30);
+    const pageSize = 200;
+    const directory = query(usersRef, orderBy(documentId()), limit(pageSize));
+    const matches: Array<Record<string, any>> = [];
+    let nextPage = directory;
+    while (true) {
+        signal?.throwIfAborted();
+        const snapshot = await getDocs(nextPage);
+        signal?.throwIfAborted();
+        for (const profile of snapshot.docs) {
+            const data = profile.data();
+            if (profile.id === excludeUid || !data.agentName) continue;
+            if (String(data.agentName).toLowerCase().includes(needle)) {
+                matches.push({ ...data, uid: profile.id });
+            }
+        }
+        matches.sort((a, b) => String(a.agentName).localeCompare(String(b.agentName)));
+        matches.length = Math.min(matches.length, 30);
+        if (snapshot.size < pageSize) return matches;
+        nextPage = query(directory, startAfter(snapshot.docs[snapshot.size - 1]));
+    }
 };
 
 /**

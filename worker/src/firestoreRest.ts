@@ -104,7 +104,7 @@ const idOf = (name: string) => name.split('/').pop()!;
 export class FirestoreRest {
     private base: string;
 
-    constructor(private config: FirestoreConfig, private tokens: TokenSource) {
+    constructor(config: Pick<FirestoreConfig, 'projectId' | 'firestoreEmulatorHost'>, private tokens: Pick<TokenSource, 'get'>) {
         const origin = config.firestoreEmulatorHost
             ? `http://${config.firestoreEmulatorHost}`
             : 'https://firestore.googleapis.com';
@@ -181,12 +181,18 @@ export class FirestoreRest {
     }
 }
 
+/** Whether an account has Neon Pro now; read as that account (entitlements/{uid}). */
+export const hasPro = async (rest: FirestoreRest, uid: string): Promise<boolean> => {
+    const expiresAt = (await rest.get(`entitlements/${uid}`))?.data.proUntilMs;
+    return typeof expiresAt === 'number' && expiresAt > Date.now();
+};
+
 // --- The agent store -------------------------------------------------------------------
 
 export const restAgentStore = (
     rest: FirestoreRest,
     options: {
-        toolToken: (url: string) => Promise<string | undefined>,
+        mcp: AgentStore['mcp'],
         scope?: string,
         readAttachment?: (key: string) => Promise<string>,
         readAttachmentDataUrl?: (key: string, contentType: string) => Promise<string>,
@@ -245,8 +251,8 @@ export const restAgentStore = (
             // Stamps for unread dots; best effort, as in the browser.
             const stamp = { lastMessageAt: timestamp, lastMessageAuthorId: message.authorId };
             await Promise.all([
-                rest.update(`boards/${message.boardId}/channels/${message.channelId}`, stamp),
-                rest.update(`boards/${message.boardId}`, stamp)
+                rest.update(`boards/${message.boardId}/channels/${message.channelId}`, stamp, 'currentDocument.exists=true'),
+                rest.update(`boards/${message.boardId}`, stamp, 'currentDocument.exists=true')
             ]).catch(() => { });
         },
 
@@ -283,6 +289,6 @@ export const restAgentStore = (
             await rest.update(`boards/${boardId}/kbChunks/${chunkId}`, { embedding, embeddingModel: model });
         },
 
-        toolToken: options.toolToken
+        mcp: options.mcp
     };
 };

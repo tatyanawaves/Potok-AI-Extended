@@ -5,6 +5,7 @@
  * services/comments.ts, services/boards.ts, worker/src/firestoreRest.ts), so
  * a rule that refuses them fails here rather than in someone's browser.
  */
+import { McpClient } from '../../services/mcp';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -19,6 +20,9 @@ import { FirestoreRest, restAgentStore } from '../../worker/src/firestoreRest';
 import { botIdsOf } from '../../services/mentions';
 import { newCommentData, MAX_COMMENT_LENGTH } from '../../services/comments';
 import type { BoardMember } from '../../types';
+import { newTrial } from '../../services/proTrial';
+
+const DAY = 86_400_000;
 
 // Not demo-potok: that is the project `npm run emulators` serves the app
 // from, and loading rules or clearing data there would wipe a manual session.
@@ -44,6 +48,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
     await env.clearFirestore();
+    // Bots and agents are part of Neon Pro; what Free may not do has its own tests.
+    await seed(db => Promise.all(['owner', 'alice', 'bob', 'carol'].map(uid =>
+        setDoc(doc(db, 'entitlements', uid), { proUntilMs: Date.now() + 3600_000 }))));
 });
 
 /** Two accounts may share a display name; only the uid tells them apart. */
@@ -61,6 +68,38 @@ const read = async (path: string): Promise<any> => {
     });
     return data;
 };
+
+// --- Neon Pro ------------------------------------------------------------------------
+
+describe('Neon Pro trial', () => {
+    const mine = (uid = 'dave') => doc(as(uid), 'entitlements', 'dave');
+
+    it('starts once for an account without access, and opens Pro', async () => {
+        const agentPost = () => setDoc(doc(as('dave'), 'posts', 'trial'), {
+            authorId: 'dave', authorName: 'Helper', authorType: 'agent', content: 'hi', timestamp: Date.now(), likes: 0, likedBy: []
+        });
+        await assertFails(agentPost());
+        await assertSucceeds(setDoc(mine(), newTrial(Date.now())));
+        await assertSucceeds(agentPost());
+    });
+
+    it('cannot be restarted, prolonged or removed', async () => {
+        await seed(db => setDoc(doc(db, 'entitlements', 'dave'), newTrial(Date.now() - 8 * DAY)));
+        await assertFails(setDoc(mine(), newTrial(Date.now())));
+        await assertFails(updateDoc(mine(), { proUntilMs: Date.now() + DAY }));
+        await assertFails(deleteDoc(mine()));
+    });
+
+    it('is refused when longer, set in the future, padded or for someone else', async () => {
+        const trial = newTrial(Date.now());
+        await assertFails(setDoc(mine(), { ...trial, proUntilMs: trial.proUntilMs + 1 }));
+        await assertFails(setDoc(mine(), newTrial(Date.now() + 2 * DAY)));
+        await assertFails(setDoc(mine(), { proUntilMs: trial.proUntilMs }));
+        await assertFails(setDoc(mine(), { ...trial, note: 'x' }));
+        await assertFails(setDoc(mine('mallory'), trial));
+        await assertFails(setDoc(doc(anonymous(), 'entitlements', 'dave'), trial));
+    });
+});
 
 // --- Posts ---------------------------------------------------------------------------
 
@@ -225,6 +264,13 @@ describe('comments', () => {
 
         it('lets them reply to a comment', async () => {
             await assertSucceeds(addDoc(comments(as('dave')), written('dave', { parentId: 'c1' })));
+        });
+
+        it('refuses an agent comment once Neon Pro has ended', async () => {
+            await seed(db => setDoc(doc(db, 'entitlements', 'bob'), { proUntilMs: Date.now() - 1000 }));
+            await assertFails(addDoc(collection(as('bob'), 'posts/p1/comments'), {
+                authorId: 'bob', authorName: 'Helper', authorType: 'agent', content: 'done', timestamp: Date.now(), likes: 0, likedBy: []
+            }));
         });
 
         it('lets an agent comment under the uid of whoever runs it', async () => {
@@ -456,7 +502,10 @@ describe('board messages', () => {
 
     it('refuses bot replies on a board without botIds, until the owner syncs it', async () => {
         const { botIds, ...legacyBoard } = board;
-        await seed(db => setDoc(doc(db, 'boards/old'), legacyBoard));
+        await seed(async db => {
+            await setDoc(doc(db, 'boards/old'), legacyBoard);
+            await setDoc(doc(db, 'boards/old/channels/c1'), { boardId: 'old', name: 'general', createdAt: 1 });
+        });
 
         await assertFails(addDoc(messages(as('alice'), 'old'), message(BOT, { boardId: 'old' })));
         await assertSucceeds(addDoc(messages(as('alice'), 'old'), message('alice', { boardId: 'old' })));
@@ -514,10 +563,10 @@ describe('board messages', () => {
 
         const storeFor = (uid: string) => restAgentStore(
             new FirestoreRest(
-                { projectId: PROJECT, apiKey: 'unused', firestoreEmulatorHost: `${HOST}:${PORT}` },
+                { projectId: PROJECT, firestoreEmulatorHost: `${HOST}:${PORT}` },
                 { get: async () => tokenFor(uid) } as any
             ),
-            { toolToken: async () => undefined, scope: uid }
+            { mcp: new McpClient(async () => undefined), scope: uid }
         );
 
         const reply = (authorId: string) => ({

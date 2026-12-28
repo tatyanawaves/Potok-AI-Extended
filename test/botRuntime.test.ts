@@ -1,12 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { AgentStore } from '../services/runtime/store';
-import { runBotTurn, runAndPostTurn, isDestructiveTool, replyOrNotice, resetToolConnections, probeToolServer, boardScoped } from '../services/runtime/turn';
-import { setMcpFetch } from '../services/mcp';
+import { runBotTurn, runAndPostTurn, isDestructiveTool, replyOrNotice, probeToolServer, boardScoped } from '../services/runtime/turn';
+import { McpClient } from '../services/mcp';
 import { isFatalProviderError } from '../services/llm';
 import { interleave, selectTools, EMPTY_SUMMARY } from '../services/memoryCore';
 import { mentionableName, freeName, parseMentions } from '../services/mentions';
 import { toSavedBot, upsertSavedBot, MAX_SAVED_BOTS } from '../services/botLibraryCore';
 import { BoardMember } from '../types';
+
+/** The transport the tool clients below use; a test swaps it for a fake server. */
+let mcpFetch = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+const setMcpFetch = (fn: typeof mcpFetch) => { mcpFetch = fn; };
 
 // --- A fake MCP server and model -------------------------------------------------
 
@@ -62,7 +66,7 @@ const store = (tokens: Record<string, string> = {}): AgentStore => ({
     loadNotes: async () => [],
     addNote: async () => { },
     setNoteEmbedding: async () => { },
-    toolToken: async url => tokens[url]
+    mcp: new McpClient(async url => tokens[url], (url, init) => mcpFetch(url, init))
 });
 
 const bot = (urls: string[]): BoardMember => ({
@@ -93,7 +97,6 @@ const unwrap = (s: string) => s.replace(/^<untrusted source="[^"]*">\n|\n<\/untr
 
 afterEach(() => {
     vi.unstubAllGlobals();
-    resetToolConnections();
     setMcpFetch((url, init) => fetch(url, init));
 });
 
@@ -231,7 +234,8 @@ describe('tool calls', () => {
         await runBotTurn({ store: store({ 'https://shared/mcp': 'bob' }), agent, boardId: 'b', channelId: 'c', channelName: 'g', settings });
         await runBotTurn({ store: store({ 'https://shared/mcp': 'alice' }), agent, boardId: 'b', channelId: 'c', channelName: 'g', settings });
 
-        expect(log.filter(l => l.method === 'initialize').map(l => l.token)).toEqual(['Bearer alice', 'Bearer bob']);
+        // Every run has its own client, so each opens a session with its own token.
+        expect(log.filter(l => l.method === 'initialize').map(l => l.token)).toEqual(['Bearer alice', 'Bearer bob', 'Bearer alice']);
     });
 });
 

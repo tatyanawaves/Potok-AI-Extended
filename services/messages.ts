@@ -1,3 +1,4 @@
+import { watchHistory, type HistoryListener } from './messageHistory';
 import {
     collection, doc, setDoc, addDoc, updateDoc, deleteDoc,
     getDoc, getDocs, query, where, onSnapshot, limit, orderBy, arrayUnion
@@ -93,19 +94,9 @@ export const subscribeToConversations = (
 
 export const subscribeToMessages = (
     conversationId: string,
-    callback: (messages: DirectMessage[]) => void
-) => {
-    // The latest 300, not the first 300: ordered ascending, a long thread
-    // stopped showing new messages at all once it passed the limit.
-    const q = query(messagesRefFor(conversationId), orderBy('timestamp', 'desc'), limit(300));
-
-    return onSnapshot(q, snapshot => {
-        const messages = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as DirectMessage[];
-        callback(messages.reverse());
-    }, error => {
-        console.error('[Messages] Message subscription error:', error);
-    });
-};
+    callback: HistoryListener<DirectMessage>,
+    failed = () => console.error('Message subscription failed')
+) => watchHistory(messagesRefFor(conversationId), 300, callback, failed);
 
 export const sendDirectMessage = async (
     conversationId: string,

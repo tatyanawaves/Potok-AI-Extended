@@ -5,7 +5,8 @@ import { db, auth } from './firebase';
 import { getMessagesSince, sendMessage } from './boards';
 import { fetchAttachmentText, fetchAttachmentDataUrl } from './attachments';
 import { isAuthentic } from './serverReplies';
-import { AISettings } from '../types';
+import { McpClient, sameHttpOrigin } from './mcp';
+import { readMcpTokens } from './mcpCredentials';
 import { ChannelSummary, EMPTY_SUMMARY, MemoryNote } from './memoryCore';
 import { AgentStore } from './runtime/store';
 import { KnowledgeChunk, MAX_BOARD_CHUNKS } from './knowledgeCore';
@@ -39,8 +40,34 @@ export const forgetNotes = (boardId: string) => notesCache.delete(boardId);
 
 const PIPEDREAM_WORKER_URL: string = (import.meta.env.VITE_PIPEDREAM_WORKER_URL || '').replace(/\/$/, '');
 
-/** The store bound to one user's settings (their tool tokens). */
-export const firestoreStore = (settings: AISettings): AgentStore => ({
+/**
+ * Tool servers for one run, as the account that started it. The Pipedream
+ * bridge takes the caller's Firebase ID token; every other server a token the
+ * user pasted, which never leaves the browser.
+ */
+function browserMcpClient() {
+    const user = auth.currentUser;
+    const tokens = user ? readMcpTokens(user.uid) : {};
+    const assertAccount = () => {
+        if (!user || auth.currentUser !== user) throw new Error('Аккаунт изменился. Запустите задачу снова.');
+        return user;
+    };
+    return new McpClient(async url => {
+        const account = assertAccount();
+        if (sameHttpOrigin(url, PIPEDREAM_WORKER_URL)) return account.getIdToken();
+        if (tokens[url] !== readMcpTokens(account.uid)[url]) {
+            throw new Error('Настройки MCP изменились. Запустите задачу снова.');
+        }
+        return tokens[url]?.trim() || undefined;
+    }, (url, init) => {
+        assertAccount();
+        return fetch(url, init);
+    });
+}
+
+/** The store of one run, bound to whoever is signed in when it starts. */
+export const firestoreStore = (): AgentStore => ({
+    mcp: browserMcpClient(),
     scope: auth.currentUser?.uid,
 
     async getSummary(boardId, channelId) {
@@ -99,14 +126,5 @@ export const firestoreStore = (settings: AISettings): AgentStore => ({
 
     async setNoteEmbedding(boardId, noteId, embedding, model) {
         await updateDoc(doc(db, 'boards', boardId, 'notes', noteId), { embedding, embeddingModel: model });
-    },
-
-    async toolToken(url) {
-        // The Pipedream bridge takes the caller's Firebase ID token; every
-        // other server a token the user pasted, which never leaves the browser.
-        if (PIPEDREAM_WORKER_URL && url.startsWith(PIPEDREAM_WORKER_URL)) {
-            return auth.currentUser?.getIdToken();
-        }
-        return settings.mcpTokens?.[url]?.trim() || undefined;
     }
 });

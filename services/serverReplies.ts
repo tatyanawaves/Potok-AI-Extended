@@ -1,3 +1,4 @@
+import { readMcpTokens } from './mcpCredentials';
 import { collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { AISettings, BoardMember, BoardMessage } from '../types';
@@ -54,7 +55,7 @@ export const replyOnServer = async (options: {
             apiKey: settings.openRouterKey,
             // Lets the server finish the reply on its own if this tab closes.
             refreshToken: user.refreshToken,
-            mcpTokens: settings.mcpTokens || {},
+            mcpTokens: readMcpTokens(user.uid),
             settings: {
                 apiBaseUrl: settings.apiBaseUrl || undefined,
                 openRouterModel: settings.openRouterModel || undefined,

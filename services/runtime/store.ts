@@ -1,3 +1,4 @@
+import type { McpClient } from '../mcp';
 import { BoardMessage } from '../../types';
 import { ChannelSummary, MemoryNote } from '../memoryCore';
 import { KnowledgeChunk } from '../knowledgeCore';
@@ -27,8 +28,8 @@ export interface AgentStore {
     /** The board's knowledge base passages (services/knowledgeCore); absent: none. */
     loadKnowledge?(boardId: string): Promise<KnowledgeChunk[]>;
     setChunkEmbedding?(boardId: string, chunkId: string, embedding: string, model: string): Promise<void>;
-    /** Bearer token for a tool server, when it needs one. */
-    toolToken(url: string): Promise<string | undefined>;
+    /** Tool servers, reached as this run's own user. One client per run. */
+    readonly mcp: McpClient;
     /** A board attachment's contents as text, read with the user's own access. */
     readAttachment?(key: string): Promise<string>;
     /**

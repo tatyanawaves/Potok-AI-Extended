@@ -28,7 +28,7 @@ export interface OrchestrationOptions {
 
 export const runOrchestration = (options: OrchestrationOptions): Promise<OrchestrationResult> =>
     run({
-        store: firestoreStore(options.settings),
+        store: firestoreStore(),
         settings: options.settings,
         boardId: options.boardId,
         channelId: options.channelId,

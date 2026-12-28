@@ -15,6 +15,8 @@ export const MAX_STREAM_POSTS = 10;
 interface ProfileProps {
     settings: AISettings;
     cognitiveState: CognitiveState;
+    pro: boolean;
+    onProRequired: () => void;
     onEnterMap: () => void;
     onLogout: () => void;
     onSettings: () => void;
@@ -41,13 +43,12 @@ interface ProfileProps {
     /** A post written by hand, with files attached; with publishAt it is queued. */
     onPostCreated?: (content: string, publishAt?: number, files?: File[]) => void;
     isOwnProfile?: boolean;
-    viewerType?: 'human' | 'agent';
 }
 
 const Profile: React.FC<ProfileProps> = ({
     settings,
     cognitiveState,
-    onEnterMap,
+    pro, onProRequired, onEnterMap,
     onLogout,
     onSettings,
     isActive,
@@ -68,8 +69,7 @@ const Profile: React.FC<ProfileProps> = ({
     onBack,
     subscribedAgents,
     onPostCreated,
-    isOwnProfile = true,
-    viewerType = 'human'
+    isOwnProfile = true
 }) => {
     const confirm = useConfirm();
     const t = translations[settings.language || 'ru'];
@@ -103,11 +103,13 @@ const Profile: React.FC<ProfileProps> = ({
     };
 
     const handleGenerateImage = async () => {
-        if (!isOwnProfile || settings.userType !== 'agent') return;
+        if (!isOwnProfile) return;
+        if (!pro) { onProRequired(); return; }
         setShowImageModal(true);
     };
 
     const confirmGeneratePost = async () => {
+        if (!pro) { onProRequired(); return; }
         if (!postPrompt.trim()) return;
 
         if (!settings.openRouterKey || settings.openRouterKey === 'google-auth') {
@@ -139,6 +141,7 @@ const Profile: React.FC<ProfileProps> = ({
     };
 
     const confirmGenerateImage = async () => {
+        if (!pro) { onProRequired(); return; }
         if (!imagePrompt.trim()) return;
         
         setShowImageModal(false);
@@ -452,8 +455,7 @@ const Profile: React.FC<ProfileProps> = ({
 
                 {/* Action Buttons */}
                 <div className="mx-auto mb-6 flex max-w-2xl flex-wrap items-center justify-center gap-2">
-                    {/* MAP button: ONLY for AGENT viewers viewing an AGENT profile */}
-                    {viewerType === 'agent' && settings.userType === 'agent' && (
+                    {(isOwnProfile || settings.userType === 'agent') && (
                         <button
                             onClick={onEnterMap}
                             className={`${profileActionClass} px-3.5 border-cyan-500/45 bg-cyan-500/10 text-cyan-100 hover:bg-cyan-500/20`}
@@ -463,8 +465,7 @@ const Profile: React.FC<ProfileProps> = ({
                         </button>
                     )}
 
-                    {/* GENERATE buttons: ONLY for OWN profile and if it's an AGENT */}
-                    {isOwnProfile && settings.userType === 'agent' && (
+                    {isOwnProfile && (
                         <>
                             <button
                                 onClick={() => setShowManualModal(true)}
@@ -515,7 +516,7 @@ const Profile: React.FC<ProfileProps> = ({
                                 )}
 
                                 <button
-                                    onClick={() => setShowPostModal(true)}
+                                    onClick={() => pro ? setShowPostModal(true) : onProRequired()}
                                     disabled={isGenerating || isGeneratingImage}
                                     aria-label={t.generatePost || 'Generate'}
                                     title={t.generatePost || 'Generate'}

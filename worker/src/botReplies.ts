@@ -21,8 +21,8 @@
 import type { AISettings, BoardMember } from '../../types';
 import { answerMentions } from '../../services/runtime/turn';
 import { untilAborted } from '../../services/llm';
-import { setMcpFetch } from '../../services/mcp';
-import { FirestoreRest, TokenSource, restAgentStore } from './firestoreRest';
+import { McpClient, sameHttpOrigin } from '../../services/mcp';
+import { FirestoreRest, hasPro, TokenSource, restAgentStore } from './firestoreRest';
 import { firestoreConfig, fixedToken, decodePayload, sealingSecret, type TaskEnv } from './agentTasks';
 import { fileReaders, batchedUsageHooksFor, approvalVia, draftWriter } from './runtimeParts';
 import { withBudget, limitOf } from './budget';
@@ -99,6 +99,8 @@ const paramsFrom = (body: any, uid: string, selfOrigin: string): Omit<ReplyParam
     };
 };
 
+export const PRO_REQUIRED = 'Neon Pro is required';
+
 /**
  * Writes the bots' replies to one mention. Shared by the inline path and the
  * Workflow step; `tokens` signs in as the caller.
@@ -121,16 +123,18 @@ const replyWithin = async (
 ): Promise<ReplyOutcome> => {
     const { uid, boardId, channelId, selfOrigin } = params;
     const rest = new FirestoreRest(firestoreConfig(env), tokens as TokenSource);
+    if (!await hasPro(rest, uid)) return { ok: false, error: PRO_REQUIRED };
     // The board is read as the caller: a non-member gets nothing.
     const board = await rest.get(`boards/${boardId}`).catch(() => null);
     if (!board) return { ok: false, error: 'Board not found or not a member' };
     const members = (board.data.members || []) as BoardMember[];
 
-    setMcpFetch((url, init) => url.startsWith(selfOrigin) ? selfFetch(new Request(url, init)) : fetch(url, init));
-
     const mcpTokens = secrets.mcpTokens || {};
     const store = restAgentStore(rest, {
-        toolToken: async url => url.startsWith(selfOrigin) ? tokens.get() : mcpTokens[url],
+        mcp: new McpClient(
+            async url => sameHttpOrigin(url, selfOrigin) ? tokens.get() : mcpTokens[url],
+            (url, init) => sameHttpOrigin(url, selfOrigin) ? selfFetch(new Request(url, init)) : fetch(url, init)
+        ),
         // Replies of different people run side by side in one isolate.
         scope: uid,
         ...fileReaders(selfOrigin, selfFetch, () => tokens.get()),
@@ -213,8 +217,10 @@ export const handleBotReply = async (
         if (claims.user_id !== uid && claims.sub !== uid) {
             return json({ error: 'The refresh token belongs to another account' }, 403);
         }
-        // Fail now, not inside the run, when the caller is not on the board.
-        const board = await new FirestoreRest(firestoreConfig(env), fixedToken(idToken)).get(`boards/${params.boardId}`).catch(() => null);
+        // Fail now, not inside the run, without Pro or off the board.
+        const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
+        if (!await hasPro(asCaller, uid)) return json({ error: PRO_REQUIRED }, 403);
+        const board = await asCaller.get(`boards/${params.boardId}`).catch(() => null);
         if (!board) return json({ error: 'Board not found or not a member' }, 403);
 
         // Prefixed with the uid, so only its owner can ask how it went.
