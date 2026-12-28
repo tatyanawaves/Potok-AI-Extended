@@ -2,6 +2,7 @@ import type { Board, BoardChannel, BoardMessage } from '../types';
 import type { DocumentAnalysis } from './documentAnalysisCore';
 import type { KnowledgeChunk, KnowledgeDoc } from './knowledgeCore';
 import { toBibtex, type Paper } from './papersCore';
+import { FIELDS, byEntry, type DecisionVersion } from './decisionsCore';
 import type { MemoryNote } from './memoryCore';
 
 /** What a board's archive holds and how it reads. Pure; ./boardData collects and zips it. */
@@ -14,6 +15,7 @@ export interface BoardArchive {
     passages: KnowledgeChunk[];
     analyses: DocumentAnalysis[];
     papers: Paper[];
+    decisions: DecisionVersion[];
     tasks: Record<string, unknown>[];
     schedules: Record<string, unknown>[];
 }
@@ -66,6 +68,11 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         `AI: ${x.model}, ${when(x.createdAt)}`].join('\n\n') + '\n';
     }
     if (a.notes.length) out['notes.md'] = `# ${a.board.name}\n\n${a.notes.map(n => `- ${n.text} (${n.author}, ${when(n.createdAt)})`).join('\n')}\n`;
+    if (a.decisions.length) out['decisions.md'] = [`# ${a.board.name}`, ...byEntry(a.decisions).map(versions => versions.map((v, i) => [
+        `${i ? '###' : '##'} v${v.version} · ${when(v.at)} · ${v.byName}${v.withdrawn ? ' · withdrawn' : ''}`,
+        ...FIELDS.filter(f => v[f]).map(f => `**${f}:** ${v[f]}`)
+    ].join('\n\n')).join('\n\n'))].join('\n\n') + '\n';
+    out['data/decisions.json'] = json(a.decisions);
     if (a.papers.length) out['papers.bib'] = toBibtex(a.papers);
     out['data/papers.json'] = json(a.papers);
     out['data/board.json'] = json(a.board);

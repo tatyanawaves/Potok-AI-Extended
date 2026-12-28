@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { initializeApp, deleteApp } from 'firebase/app';
 import {
     connectFirestoreEmulator, deleteDoc, doc, getDoc, getFirestore, setDoc,
-    setLogLevel, updateDoc
+    serverTimestamp, setLogLevel, updateDoc
 } from 'firebase/firestore';
 
 const endpoint = process.env.FIRESTORE_EMULATOR_HOST || '';
@@ -119,6 +119,8 @@ try {
     await setDoc(draft, { postedBy: 'owner', text: 'writing' });
     const knowledge = pathInBoard('knowledge', 'file');
     await setDoc(knowledge, { addedBy: 'owner', title: 'file' });
+    const decision = pathInBoard('decisions', 'abcdefghij_1');
+    await setDoc(decision, { entry: 'abcdefghij', version: 1, decision: 'd', reason: '', hypothesis: '', method: '', withdrawn: false, source: null, by: 'owner', byName: 'o', at: serverTimestamp() });
     const paper = pathInBoard('papers', 'one');
     await setDoc(paper, { title: 'p', authors: [], note: '', docId: '', readBy: [], addedBy: 'owner', addedByName: 'o', createdAt: 1 });
     const analysis = pathInBoard('analyses', 'file');
@@ -171,7 +173,7 @@ try {
     assert.equal(objects.size, 0);
     // After deletion normal readers lose access. Check physical absence with
     // the local emulator's administrative identity, on this fixture only.
-    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, chunk, ...messages]) {
+    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, decision, chunk, ...messages]) {
         const result = await fetch(`http://${endpoint}/v1/projects/${projectId}/databases/(default)/documents/${ref.path}`,
             { headers: { Authorization: 'Bearer owner' } });
         assert.equal(result.status, 404, ref.path);

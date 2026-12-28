@@ -41,6 +41,7 @@ import ModelPicker from './ModelPicker';
 import MessageItem from './boards/MessageItem';
 import MembersPanel from './boards/MembersPanel';
 import PaperLibrary from './boards/PaperLibrary';
+import DecisionLog from './boards/DecisionLog';
 import ToolApprovalDialog from './boards/ToolApprovalDialog';
 import ThreadPanel from './boards/ThreadPanel';
 import SchedulesPanel from './boards/SchedulesPanel';
@@ -112,6 +113,8 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     const [sidePanel, setSidePanel] = useState<'members' | 'memory' | 'computer' | 'thread' | 'schedules' | null>(null);
     // The thread open in the side panel (its root message's id), and its reply box.
     const [showPapers, setShowPapers] = useState(false);
+    /** The decision log, opened by its button or from a message. */
+    const [decisions, setDecisions] = useState<{ from?: BoardMessage } | null>(null);
     const [openThreadId, setOpenThreadId] = useState<string | null>(null);
     const [threadDraft, setThreadDraft] = useState('');
     const openThread = (id: string) => { setOpenThreadId(id); setSidePanel('thread'); };
@@ -400,6 +403,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             onSaveCode={setCodeToSave}
             onRunCode={runMessageCode}
             onDelete={deleteBoardMessage}
+            onDecision={from => setDecisions({ from })}
             onOpenImage={(url, name) => setLightbox({ url, name })}
         >
             {below}
@@ -1218,6 +1222,30 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     {t.papers || 'Статьи'}
                                 </button>
                                 {showPapers && <PaperLibrary key={activeBoard.id} board={activeBoard} language={settings.language} userName={settings.agentName} onClose={() => setShowPapers(false)} />}
+
+                                <button
+                                    onClick={() => setDecisions({})}
+                                    className="px-3 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-wider border transition-all border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                                >
+                                    {t.decisions || 'Решения'}
+                                </button>
+                                {decisions && (
+                                    <DecisionLog
+                                        key={activeBoard.id}
+                                        board={activeBoard}
+                                        settings={settings}
+                                        channelName={activeChannel?.name || ''}
+                                        channelNames={Object.fromEntries(channels.map(c => [c.id!, c.name]))}
+                                        messages={messages}
+                                        from={decisions.from}
+                                        onOpenSource={source => {
+                                            setDecisions(null);
+                                            setActiveChannelId(source.channelId);
+                                            openThread(source.threadId);
+                                        }}
+                                        onClose={() => setDecisions(null)}
+                                    />
+                                )}
 
                                 <button
                                     onClick={() => togglePanel('members')}

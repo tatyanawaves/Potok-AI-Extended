@@ -29,6 +29,8 @@ interface MessageItemProps {
     onSaveCode: (files: CodeFile[]) => void;
     onRunCode: (msg: BoardMessage) => void;
     onDelete: (msg: BoardMessage) => void;
+    /** Takes the message into the board's decision log. */
+    onDecision: (msg: BoardMessage) => void;
     onOpenImage: (url: string, name: string) => void;
     /** Below the message, e.g. its thread summary. */
     children?: React.ReactNode;
@@ -53,7 +55,7 @@ const tokenBreakdown = (msg: BoardMessage, language?: string): string | undefine
 
 const MessageItem: React.FC<MessageItemProps> = ({
     msg, author, signature, place, canDelete, isRunning, language, t,
-    onViewProfile, onSaveCode, onRunCode, onDelete, onOpenImage, children
+    onViewProfile, onSaveCode, onRunCode, onDelete, onDecision, onOpenImage, children
 }) => (
             <div data-message className="group flex space-x-3">
                 <div className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-xs font-bold font-mono ${msg.authorType === 'agent'
@@ -127,6 +129,16 @@ const MessageItem: React.FC<MessageItemProps> = ({
                                 }
                             })}
                         />
+                        {msg.content.trim() && (
+                            <button
+                                onClick={() => onDecision(msg)}
+                                className="text-[11px] text-slate-500 hover:text-indigo-300 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+                                title={t.toDecisions || 'В журнал решений'}
+                                aria-label={t.toDecisions || 'В журнал решений'}
+                            >
+                                📋
+                            </button>
+                        )}
                         {canDelete && (
                             <button
                                 onClick={() => onDelete(msg)}

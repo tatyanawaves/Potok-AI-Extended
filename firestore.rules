@@ -428,6 +428,35 @@ service cloud.firestore {
         allow delete: if isSignedIn()
                       && (resource.data.addedBy == request.auth.uid || isBoardOwner(boardId));
       }
+      // DECISIONS: the research log (services/decisions.ts). Each version is
+      // written once, dated by the server, and never changed; only the owner
+      // may erase one.
+      match /decisions/{versionId} {
+        function previous() {
+          return get(/databases/$(database)/documents/boards/$(boardId)/decisions/$(
+            request.resource.data.entry + '_' + string(request.resource.data.version - 1))).data;
+        }
+        function text(field, max) {
+          return request.resource.data[field] is string && request.resource.data[field].size() <= max;
+        }
+        allow read: if isBoardMember(boardId);
+        allow create: if isBoardMember(boardId) && boardOpen(boardId)
+                      && request.resource.data.keys().hasOnly(['entry', 'version', 'decision', 'reason', 'hypothesis',
+                         'method', 'withdrawn', 'source', 'by', 'byName', 'at'])
+                      && request.resource.data.entry is string && request.resource.data.entry.matches('^[A-Za-z0-9]{10,40}$')
+                      && request.resource.data.version is int && request.resource.data.version >= 1
+                      && versionId == request.resource.data.entry + '_' + string(request.resource.data.version)
+                      && text('decision', 4000) && request.resource.data.decision.size() > 0
+                      && text('reason', 4000) && text('hypothesis', 4000) && text('method', 4000) && text('byName', 60)
+                      && request.resource.data.withdrawn is bool
+                      && (request.resource.data.source == null || request.resource.data.source.keys().hasOnly(
+                         ['channelId', 'messageId', 'threadId', 'authorName', 'at']))
+                      && request.resource.data.by == request.auth.uid
+                      && request.resource.data.at == request.time
+                      && (request.resource.data.version == 1 || previous().source == request.resource.data.source);
+        allow update: if false;
+        allow delete: if isSignedIn() && isBoardOwner(boardId);
+      }
       // PAPERS: the board's library (services/papers.ts). Any member adds,
       // edits the shared note and marks a paper as read, for themselves only.
       match /papers/{paperId} {

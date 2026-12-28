@@ -122,6 +122,10 @@ const completion = (body) => {
             { kind: 'claim', text: '[mock] Вывод без источника', refs: [99999] }
         ] });
     }
+    if (prompt.startsWith('DECISION_LOG')) return json({ decisions: [
+        { message: 1, decision: '[mock] Решение из первого сообщения', reason: '[mock] Так сказано', hypothesis: '', method: '' },
+        { message: 9999, decision: '[mock] Решение без сообщения', reason: '', hypothesis: '', method: '' }
+    ] });
     if (prompt.startsWith('DOCUMENT_SUMMARY')) return json({ summary: '[mock] Общая сводка документа.' });
 
     if (prompt.startsWith('BOT_DESIGN')) {

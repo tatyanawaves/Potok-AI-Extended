@@ -285,6 +285,35 @@ describe('knowledge base', () => {
     });
 });
 
+describe('decision log', () => {
+    it('keeps every version: written once, dated by the server, erased by the owner only', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { getDoc, updateDoc, deleteDoc, serverTimestamp } = await import('firebase/firestore');
+        const source = { channelId: 'c', messageId: 'm', threadId: 'm', authorName: 'A', at: 1 };
+        const put = (as: string, version: number, extra: Record<string, unknown> = {}, id = `abcdefghij_${version}`) =>
+            setDoc(doc(env.authenticatedContext(as).firestore(), `boards/b1/decisions/${id}`), {
+                entry: 'abcdefghij', version, decision: 'Берём метод Б', reason: '', hypothesis: '', method: '', withdrawn: false,
+                source, by: as, byName: 'X', at: serverTimestamp(), ...extra
+            });
+        await assertFails(put('stranger', 1));
+        await assertFails(put('bob', 1, { by: 'alice' }));
+        await assertFails(put('bob', 1, { at: new Date(2020, 1, 1) }));
+        await assertFails(put('bob', 1, { decision: '' }));
+        await assertFails(put('bob', 2));
+        await assertFails(put('bob', 1, {}, 'abcdefghij_7'));
+        await assertSucceeds(put('bob', 1));
+        await assertFails(put('alice', 1, { decision: 'Подмена' }));
+        await assertFails(put('alice', 3));
+        await assertFails(put('alice', 2, { source: null }));
+        await assertSucceeds(put('alice', 2, { withdrawn: true }));
+        const first = 'boards/b1/decisions/abcdefghij_1';
+        await assertFails(getDoc(doc(env.authenticatedContext('stranger').firestore(), first)));
+        await assertFails(updateDoc(doc(env.authenticatedContext('bob').firestore(), first), { decision: 'Иначе' }));
+        await assertFails(deleteDoc(doc(env.authenticatedContext('bob').firestore(), first)));
+        await assertSucceeds(deleteDoc(doc(env.authenticatedContext('alice').firestore(), first)));
+    });
+});
+
 describe('papers', () => {
     const as = (uid: string) => env.authenticatedContext(uid).firestore();
     const paper = (addedBy: string, extra: Record<string, unknown> = {}) => ({
