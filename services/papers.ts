@@ -1,6 +1,6 @@
-import { arrayRemove, arrayUnion, collection, deleteDoc, doc, limit, onSnapshot, query, updateDoc, writeBatch } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, query, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { MAX_PAPERS, Paper, PaperData, fromCsl, fromDataCite, identityOf, withoutDuplicates } from './papersCore';
+import { MAX_PAPERS, Paper, PaperData, cleanPaper, fromCsl, fromDataCite, identityOf, withoutDuplicates } from './papersCore';
 
 /** The board's papers: boards/{id}/papers. Any member adds, marks as read and edits the shared note. */
 
@@ -52,6 +52,21 @@ export const addPapers = async (
         await batch.commit();
     }
     return { added: fitting.length, duplicates, noRoom: fresh.length - fitting.length };
+};
+
+/** Adds one paper without loading the library. */
+export const addOnePaper = async (boardId: string, found: PaperData, name: string): Promise<'added' | 'already' | 'full'> => {
+    const paper = cleanPaper(found);
+    if (!paper) throw new Error('No title');
+    const [same, doi, count] = await Promise.all([
+        getDoc(paperRef(boardId, await idFor(paper))),
+        paper.doi ? getDocs(query(papersOf(boardId), where('doi', '==', paper.doi), limit(1))) : null,
+        getCountFromServer(papersOf(boardId))
+    ]);
+    if (same.exists() || doi?.size) return 'already';
+    if (count.data().count >= MAX_PAPERS) return 'full';
+    await addPapers(boardId, [paper], [], name);
+    return 'added';
 };
 
 export const markRead = (boardId: string, id: string, read: boolean) => {

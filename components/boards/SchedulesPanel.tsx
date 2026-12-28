@@ -39,7 +39,7 @@ const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ boardId, channel, bots,
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => subscribeToSchedules(boardId, setSchedules), [boardId]);
+    useEffect(() => subscribeToSchedules(boardId, all => setSchedules(all.filter(s => !s.watch))), [boardId]);
     useEffect(() => { if (!bots.includes(bot)) setBot(bots[0] || ''); }, [bots, bot]);
 
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';

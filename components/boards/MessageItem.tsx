@@ -3,6 +3,7 @@ import React from 'react';
 import { BoardMessage } from '../../types';
 import { RichText } from '../RichText';
 import CitedText from './CitedText';
+import FoundPapers from './FoundPapers';
 import TerminalBlock from '../TerminalBlock';
 import { AttachmentView } from '../Attachments';
 import { ForwardButton, ForwardedLabel } from '../Forward';
@@ -24,6 +25,7 @@ interface MessageItemProps {
     canDelete: boolean;
     isRunning: boolean;
     language: string;
+    userName: string;
     t: any;
     onViewProfile: (name: string, id?: string) => void;
     onSaveCode: (files: CodeFile[]) => void;
@@ -54,7 +56,7 @@ const tokenBreakdown = (msg: BoardMessage, language?: string): string | undefine
 };
 
 const MessageItem: React.FC<MessageItemProps> = ({
-    msg, author, signature, place, canDelete, isRunning, language, t,
+    msg, author, signature, place, canDelete, isRunning, language, userName, t,
     onViewProfile, onSaveCode, onRunCode, onDelete, onDecision, onOpenImage, children
 }) => (
             <div data-message className="group flex space-x-3">
@@ -165,6 +167,7 @@ const MessageItem: React.FC<MessageItemProps> = ({
                                 : <RichText text={msg.content} />}
                     </div>
 
+                    {msg.papers?.length ? <FoundPapers boardId={msg.boardId} papers={msg.papers} language={language} userName={userName} /> : null}
                     {msg.attachments?.map(a => (
                         <AttachmentView
                             key={a.key}

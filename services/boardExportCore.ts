@@ -53,6 +53,7 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         out[unique('channels/', `${name}.md`)] = [`# ${channel.name}`, ...messages.map(m => [
             `**${m.authorName}** · ${when(m.timestamp)}${m.threadId ? ' · ↳' : ''}`,
             m.content,
+            ...(m.papers ?? []).map(p => `- ${p.title}${p.doi ? ` (https://doi.org/${p.doi})` : ''}`),
             ...(m.attachments ?? []).map(f => `📎 ${f.name}${files.has(f.key) ? ` → ${files.get(f.key)}` : ''}`)
         ].join('\n'))].join('\n\n') + '\n';
         out[unique('data/channels/', `${name}.json`)] = json({ channel, summary, messages });

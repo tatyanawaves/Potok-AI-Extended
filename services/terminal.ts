@@ -1,3 +1,5 @@
+import type { PaperData } from './papersCore';
+import { papersForBots } from './paperWatchCore';
 import { TerminalEntry, MessageAttachment } from '../types';
 import { attachmentsForBots } from './attachmentText';
 import { untrusted } from './untrusted';
@@ -86,10 +88,11 @@ const PROMPT_FOR_BOTS: Record<TerminalEntry['kind'], string> = {
  * printed, so "why did that fail?" has something to answer from. A person's
  * `/sh ls` is otherwise just those four characters.
  */
-export const textForBots = (message: { content?: string, terminal?: TerminalEntry[], attachments?: MessageAttachment[] }): string => {
+export const textForBots = (message: { content?: string, papers?: PaperData[], terminal?: TerminalEntry[], attachments?: MessageAttachment[] }): string => {
     const files = attachmentsForBots(message.attachments);
     const text = (message.content || '') + (files ? `
 ${files}` : '');
+    if (message.papers?.length) return `${text}\n${papersForBots(message.papers)}`;
     if (!message.terminal?.length) return text;
 
     const transcript = message.terminal.map(entry => {

@@ -26,6 +26,7 @@
  */
 
 import { handleBotReply, handleBotReplyStatus, type ReplyEnv } from './botReplies';
+import { handlePaperSearch } from './paperWatch';
 import { handleScheduleSave, handleScheduleDelete, runDueSchedules } from './schedules';
 import { handleSchedulePost, handleUnschedulePost, runDueScheduledPosts } from './scheduledPosts';
 import { botKey } from './botKey';
@@ -835,6 +836,7 @@ const worker = {
             if (url.pathname === '/machine') return await handleMachine(request, env, uid, reply, cors);
             if (url.pathname === '/schedules/save') return await handleScheduleSave(request, env, uid, idToken, reply);
             if (url.pathname === '/schedules/delete') return await handleScheduleDelete(request, env, uid, reply);
+            if (url.pathname === '/papers/search') return await handlePaperSearch(request, env, uid, idToken, reply);
             if (url.pathname === '/posts/schedule') return await handleSchedulePost(request, env, uid, idToken, reply);
             if (url.pathname === '/posts/unschedule') return await handleUnschedulePost(request, env, uid, reply);
             if (url.pathname === '/bots/reply/status') return await handleBotReplyStatus(request, env, uid, reply);

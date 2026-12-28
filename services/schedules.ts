@@ -4,6 +4,7 @@ import { auth, db } from './firebase';
 import { AISettings } from '../types';
 import { dailyLimitOf } from './spendLimit';
 import type { Schedule } from './schedule';
+import type { FoundPaper, WatchSource, WatchSpec } from './paperWatchCore';
 
 /**
  * Scheduled bot requests on a board (services/schedule, worker/src/schedules).
@@ -27,7 +28,12 @@ const callWorker = async (path: string, body: unknown) => {
         const data = await response.json().catch(() => ({}));
         throw new Error((data as any).error || `Сервер ответил ${response.status}`);
     }
+    return response.json();
 };
+
+/** What a watch would have found over the last month. */
+export const searchPapers = (watch: WatchSpec): Promise<{ papers: FoundPaper[], count: number, failed: WatchSource[] }> =>
+    callWorker('/papers/search', watch);
 
 export const subscribeToSchedules = (boardId: string, callback: (schedules: Schedule[]) => void) =>
     onSnapshot(
@@ -37,14 +43,14 @@ export const subscribeToSchedules = (boardId: string, callback: (schedules: Sche
     );
 
 /** Hands the worker this person's key and sign-in, so it can run their schedule later. */
-const arm = (boardId: string, scheduleId: string, settings: AISettings) => {
+const arm = (boardId: string, scheduleId: string, settings: AISettings, asksModel: boolean) => {
     const user = auth.currentUser!;
-    if (!settings.openRouterKey || settings.openRouterKey === 'google-auth') {
+    if (asksModel && (!settings.openRouterKey || settings.openRouterKey === 'google-auth')) {
         throw new Error('Нужен ключ API в настройках — расписание будет работать на нём');
     }
     return callWorker('/schedules/save', {
         boardId, scheduleId,
-        apiKey: settings.openRouterKey,
+        apiKey: asksModel ? settings.openRouterKey : '',
         refreshToken: user.refreshToken,
         mcpTokens: readMcpTokens(user.uid),
         settings: {
@@ -74,7 +80,7 @@ export const createSchedule = async (
         createdAt: Date.now()
     });
     try {
-        await arm(boardId, ref.id, settings);
+        await arm(boardId, ref.id, settings, Boolean(schedule.bot));
     } catch (error) {
         // A schedule the server cannot run should not sit there looking armed.
         await deleteDoc(ref).catch(() => { });

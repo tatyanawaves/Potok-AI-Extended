@@ -385,6 +385,8 @@ export interface BoardMessage {
   mentions: string[];
   /** Files stored in R2 behind the worker; see services/attachments.ts. */
   attachments?: MessageAttachment[];
+  /** New papers a watch found (services/paperWatchCore), listed under the message. */
+  papers?: import('./services/paperWatchCore').FoundPaper[];
   /** Agent-only: model that produced the message. */
   modelName?: string;
   /** Agent-only: MCP tools the bot called while composing this reply. */

@@ -8,12 +8,13 @@ import { MAX_NOTE, MAX_PAPERS, Paper, PaperData, cleanPaper, doiOf, parseLibrary
 import { addPapers, deletePaper, lookUpDoi, markRead, savePaper, subscribeToPapers } from '../../services/papers';
 import { safeName } from '../../services/boardExportCore';
 import { useConfirm } from '../Confirm';
+import PaperWatch, { WatchPlace } from './PaperWatch';
 
 /** The board's shared list of papers: added by DOI or from Zotero, marked as read, with notes. */
 
 const TEXT = {
     en: {
-        heading: 'Papers', close: 'Close', placeholder: 'DOI, doi.org or arXiv link, or a title', add: 'Add', import: 'Import file', export: 'Download .bib',
+        list: 'Library', watch: 'New papers', heading: 'Papers', close: 'Close', placeholder: 'DOI, doi.org or arXiv link, or a title', add: 'Add', import: 'Import file', export: 'Download .bib',
         hint: 'Import reads BibTeX, RIS and CSL JSON: any of them can be exported from Zotero and Mendeley. A DOI is looked up in the public Crossref and DataCite registries.',
         working: 'Working…', notFound: 'This DOI is not in Crossref or DataCite. Check it, or type the title instead.', noDoi: 'There is no DOI in this link. Paste the DOI or the title.',
         nothing: 'No papers found in this file. BibTeX, RIS and CSL JSON are supported.', big: 'The file is larger than 5 MB.',
@@ -23,7 +24,7 @@ const TEXT = {
         remove: 'Remove', sure: (t: string) => `Remove “${t}” from the library, with its note?`, failed: 'It did not work', abstract: 'Abstract'
     },
     ru: {
-        heading: 'Статьи', close: 'Закрыть', placeholder: 'DOI, ссылка doi.org или arXiv, либо название', add: 'Добавить', import: 'Загрузить файл', export: 'Скачать .bib',
+        list: 'Библиотека', watch: 'Слежение', heading: 'Статьи', close: 'Закрыть', placeholder: 'DOI, ссылка doi.org или arXiv, либо название', add: 'Добавить', import: 'Загрузить файл', export: 'Скачать .bib',
         hint: 'Из файла читаются BibTeX, RIS и CSL JSON: любой из них можно выгрузить из Zotero и Mendeley. Данные по DOI берутся из открытых справочников Crossref и DataCite.',
         working: 'Выполняю…', notFound: 'Такого DOI нет в Crossref и DataCite. Проверьте его или впишите название.', noDoi: 'В этой ссылке нет DOI. Вставьте DOI или название.',
         nothing: 'В файле не нашлось статей. Подходят BibTeX, RIS и CSL JSON.', big: 'Файл больше 5 МБ.',
@@ -33,7 +34,7 @@ const TEXT = {
         remove: 'Убрать', sure: (t: string) => `Убрать «${t}» из библиотеки вместе с заметкой?`, failed: 'Не получилось', abstract: 'Аннотация'
     },
     kk: {
-        heading: 'Мақалалар', close: 'Жабу', placeholder: 'DOI, doi.org не arXiv сілтемесі, немесе атауы', add: 'Қосу', import: 'Файл жүктеу', export: '.bib жүктеп алу',
+        list: 'Кітапхана', watch: 'Бақылау', heading: 'Мақалалар', close: 'Жабу', placeholder: 'DOI, doi.org не arXiv сілтемесі, немесе атауы', add: 'Қосу', import: 'Файл жүктеу', export: '.bib жүктеп алу',
         hint: 'Файлдан BibTeX, RIS және CSL JSON оқылады: олардың кез келгенін Zotero мен Mendeley-ден шығаруға болады. DOI деректері Crossref және DataCite ашық анықтамалықтарынан алынады.',
         working: 'Орындалуда…', notFound: 'Мұндай DOI Crossref пен DataCite-те жоқ. Оны тексеріңіз немесе атауын жазыңыз.', noDoi: 'Бұл сілтемеде DOI жоқ. DOI немесе атауын қойыңыз.',
         nothing: 'Файлда мақала табылмады. BibTeX, RIS және CSL JSON жарайды.', big: 'Файл 5 МБ-тан үлкен.',
@@ -102,7 +103,9 @@ const PaperRow: React.FC<{ paper: Paper, board: Board, documents: KnowledgeDoc[]
     );
 };
 
-const PaperLibrary: React.FC<{ board: Board, language: string, userName: string, onClose: () => void }> = ({ board, language, userName, onClose }) => {
+const PaperLibrary: React.FC<{ board: Board, place: WatchPlace, onClose: () => void }> = ({ board, place, onClose }) => {
+    const { language, agentName: userName } = place.settings;
+    const [tab, setTab] = useState<'list' | 'watch'>('list');
     const t = TEXT[language as keyof typeof TEXT] ?? TEXT.ru;
     const confirm = useConfirm();
     const [papers, setPapers] = useState<Paper[] | null>(null);
@@ -179,6 +182,13 @@ const PaperLibrary: React.FC<{ board: Board, language: string, userName: string,
                         <h3 className="flex-1 min-w-0 text-base font-bold text-white break-words">{t.heading}{papers ? ` · ${papers.length}` : ''}</h3>
                         <button onClick={onClose} className="text-slate-400 hover:text-white" aria-label={t.close}>✕</button>
                     </div>
+                    <div className="flex gap-2 text-xs">
+                        {(['list', 'watch'] as const).map(name => (
+                            <button key={name} onClick={() => setTab(name)} aria-pressed={tab === name}
+                                className={`px-3 py-1.5 rounded-lg border ${tab === name ? 'border-indigo-500/50 bg-indigo-950/40 text-indigo-200' : 'border-slate-700 text-slate-400 hover:text-slate-200'}`}>{t[name]}</button>
+                        ))}
+                    </div>
+                    {tab === 'list' && <>
                     <form onSubmit={e => { e.preventDefault(); add(); }} className="flex gap-2">
                         <input value={entry} onChange={e => setEntry(e.target.value)} placeholder={t.placeholder} aria-label={t.placeholder} maxLength={500}
                             className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 placeholder:text-slate-500" />
@@ -192,8 +202,10 @@ const PaperLibrary: React.FC<{ board: Board, language: string, userName: string,
                     <p className="text-xs text-slate-500 leading-relaxed">{t.hint}</p>
                     <p role="status" className="text-xs text-emerald-300">{note}</p>
                     {error && <p role="alert" className="text-xs text-rose-300 break-words">{error}</p>}
+                    </>}
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                    {tab === 'watch' ? <PaperWatch board={board} {...place} /> : <>
                     {papers && papers.length > 0 && (
                         <div className="flex flex-wrap items-center gap-3 text-xs">
                             <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t.search} aria-label={t.search}
@@ -208,6 +220,7 @@ const PaperLibrary: React.FC<{ board: Board, language: string, userName: string,
                                 onRemove={async () => { if (await confirm({ message: t.sure(p.title), confirmLabel: t.remove, danger: true })) act(() => deletePaper(board.id!, p.id)); }} />
                         ))}
                     </ul>
+                    </>}
                 </div>
             </div>
         </div>,

@@ -98,7 +98,7 @@ export const selectWindow = (
     const recent = history.filter(m => !m.isPending).slice(-maxMessages)
         .map(m => ({
             ...m,
-            content: clip(textForBots(m), m.attachments?.some(a => a.text) ? MAX_ATTACHMENT_MESSAGE_CHARS
+            content: clip(textForBots(m), m.papers?.length || m.attachments?.some(a => a.text) ? MAX_ATTACHMENT_MESSAGE_CHARS
                 : m.terminal?.length ? MAX_TERMINAL_MESSAGE_CHARS : MAX_MESSAGE_CHARS)
         }));
 

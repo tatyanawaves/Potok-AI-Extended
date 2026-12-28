@@ -7,6 +7,8 @@
  * the step, so what you pick is what you get.
  */
 
+import type { WatchSpec } from './paperWatchCore';
+
 export const STEP_MINUTES = 5;
 
 export interface ScheduleSpec {
@@ -30,6 +32,12 @@ export interface Schedule extends ScheduleSpec {
     createdAt: number;
     lastRunAt?: number;
     lastError?: string;
+    /** Looks for new papers and posts them; `bot` may then be '' and `text` is what the bot is asked. */
+    watch?: WatchSpec;
+    /** Papers already found (papersCore's identityOf), latest first. */
+    seen?: string[];
+    /** The last check every source answered. */
+    checkedAt?: number;
 }
 
 const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };

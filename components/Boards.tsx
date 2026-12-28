@@ -398,6 +398,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             canDelete={msg.authorId === currentUid}
             isRunning={isRunning}
             language={settings.language}
+            userName={settings.agentName}
             t={t}
             onViewProfile={onViewProfile}
             onSaveCode={setCodeToSave}
@@ -1221,7 +1222,17 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                 >
                                     {t.papers || 'Статьи'}
                                 </button>
-                                {showPapers && <PaperLibrary key={activeBoard.id} board={activeBoard} language={settings.language} userName={settings.agentName} onClose={() => setShowPapers(false)} />}
+                                {showPapers && <PaperLibrary
+                                    key={activeBoard.id}
+                                    board={activeBoard}
+                                    place={{
+                                        settings, pro, onProRequired,
+                                        channels: channels.map(c => ({ id: c.id!, name: c.name })),
+                                        channelId: activeChannelId || '',
+                                        bots: activeBoard.members.filter(m => isBot(m) && canReplyOnServer([m])).map(m => m.name)
+                                    }}
+                                    onClose={() => setShowPapers(false)}
+                                />}
 
                                 <button
                                     onClick={() => setDecisions({})}

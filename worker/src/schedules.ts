@@ -12,14 +12,18 @@
  * A cron tick (every STEP_MINUTES) walks those records, reads each schedule
  * as its creator and, when it is due, posts the request in the channel in
  * their name and starts the bot's reply as a durable Workflow
- * (./botReplies). A schedule whose document is gone, or that its creator can
- * no longer read (they left the board), is forgotten.
+ * (./botReplies). A schedule with a `watch` first looks for new papers and
+ * posts those, or nothing; the bot is optional there. A schedule whose document
+ * is gone, or that its creator can no longer read (they left the board), is
+ * forgotten.
  */
 
 import type { AISettings } from '../../types';
 import { isDue, ranRecently, type Schedule } from '../../services/schedule';
 import { FirestoreRest, hasPro, TokenSource } from './firestoreRest';
 import { firestoreConfig, fixedToken, decodePayload, sealingSecret } from './agentTasks';
+import { announcement, cleanWatch, forMessage, newPapers, since } from '../../services/paperWatchCore';
+import { searchPapers } from './paperWatch';
 import type { ReplyEnv, ReplyParams, ReplySecrets } from './botReplies';
 import { BOARD_ID } from './sandbox';
 import { seal, open } from './taskCrypto';
@@ -62,13 +66,15 @@ export const handleScheduleSave = async (request: Request, env: ScheduleEnv, uid
     const apiKey = str(body.apiKey, 500);
     const refreshToken = str(body.refreshToken, 4000);
     if (!BOARD_ID.test(boardId) || !BOARD_ID.test(scheduleId)) return json({ error: 'boardId and scheduleId are required' }, 400);
-    if (!apiKey || !refreshToken) return json({ error: 'apiKey and refreshToken are required' }, 400);
+    if (!refreshToken) return json({ error: 'refreshToken is required' }, 400);
 
     // Only the schedule's creator can arm it, with their own sign-in.
     const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
     if (!await hasPro(asCaller, uid)) return json({ error: 'Neon Pro is required' }, 403);
     const doc = await asCaller.get(pathOf(boardId, scheduleId)).catch(() => null);
     if (!doc || doc.data.createdBy !== uid) return json({ error: 'Schedule not found or not yours' }, 403);
+    // Only a watch for papers without a bot asks no model.
+    if (!apiKey && !(doc.data.watch && !doc.data.bot)) return json({ error: 'apiKey is required' }, 400);
     const claims = decodePayload(await new TokenSource(firestoreConfig(env), refreshToken).get());
     if (claims.user_id !== uid && claims.sub !== uid) return json({ error: 'The refresh token belongs to another account' }, 403);
 
@@ -112,24 +118,32 @@ export const runDueSchedules = async (env: ScheduleEnv, at: number): Promise<num
     if (!enabled(env)) return 0;
     const kv = env.CONNECTOR_TOKENS as ScheduleKv;
     let started = 0;
+    // Registries can take half a minute to answer: watches wait for the rest.
+    const watches: Array<() => Promise<void>> = [];
     let cursor: string | undefined;
     do {
         const page = await kv.list({ prefix: 'sched:', cursor });
         cursor = page.list_complete ? undefined : page.cursor;
         for (const { name } of page.keys) {
             try {
-                if (await runOne(env, kv, name, at)) started++;
+                const run = await dueRun(env, kv, name, at);
+                if (!run) continue;
+                if (run.isWatch) watches.push(run.start);
+                else await run.start();
+                started++;
             } catch (error) {
                 console.error('[schedules]', name, error);
             }
         }
     } while (cursor);
+    for (const start of watches) await start().catch(error => console.error('[schedules] watch', error));
     return started;
 };
 
-const runOne = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number): Promise<boolean> => {
+/** The run a record is due for, claimed and ready to start; null when there is none. */
+const dueRun = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number): Promise<{ isWatch: boolean, start: () => Promise<void> } | null> => {
     const raw = await kv.get(key);
-    if (!raw) return false;
+    if (!raw) return null;
     const record = JSON.parse(raw) as ScheduleRecord;
     const secrets = await open<ReplySecrets>(record.sealed, sealingSecret(env));
     const rest = new FirestoreRest(firestoreConfig(env), new TokenSource(firestoreConfig(env), secrets.refreshToken || ''));
@@ -142,55 +156,78 @@ const runOne = async (env: ScheduleEnv, kv: ScheduleKv, key: string, at: number)
         // Not a member any more: the schedule cannot run as them.
         if (/PERMISSION_DENIED|permission|403/i.test(String((error as Error)?.message))) {
             await kv.delete(key);
-            return false;
+            return null;
         }
         throw error;
     }
     if (!doc || doc.data.createdBy !== record.uid) {
         await kv.delete(key);
-        return false;
+        return null;
     }
     const schedule = doc.data as Schedule;
-    if (schedule.enabled === false || !isDue(schedule, at) || ranRecently(schedule.lastRunAt, at)) return false;
+    if (schedule.enabled === false || !isDue(schedule, at) || ranRecently(schedule.lastRunAt, at)) return null;
 
     // Claimed before anything is posted, so a retried tick does not post twice.
     await rest.update(path, { lastRunAt: at, lastError: '' });
-    try {
-        const timestamp = Date.now();
-        const channel = `boards/${record.boardId}/channels/${schedule.channelId}`;
-        await rest.create(`${channel}/messages`, {
-            channelId: schedule.channelId,
-            boardId: record.boardId,
-            authorId: record.uid,
-            postedBy: record.uid,
-            authorName: schedule.createdByName || 'User',
-            authorType: 'human',
-            content: `@${schedule.bot} ${schedule.text}`,
-            mentions: [schedule.bot],
-            scheduled: record.scheduleId,
-            timestamp
-        });
-        // Stamps for unread dots; best effort, as in the app.
-        const stamp = { lastMessageAt: timestamp, lastMessageAuthorId: record.uid };
-        await Promise.all([rest.update(channel, stamp), rest.update(`boards/${record.boardId}`, stamp)]).catch(() => { });
-        await env.BOT_REPLIES!.create({
-            id: `${record.uid}-${crypto.randomUUID()}`,
-            params: {
-                uid: record.uid,
-                boardId: record.boardId,
+    const start = async () => {
+        try {
+            const watch = cleanWatch(schedule.watch);
+            if (schedule.watch && !watch) throw new Error('Bad query');
+            const looked = watch ? await searchPapers(watch, since(schedule.checkedAt, at), at) : null;
+            const news = looked ? newPapers(looked.found, schedule.seen || []) : null;
+            /** Kept once the papers are posted: better twice than never. */
+            const keepSeen = async () => {
+                if (!news || !looked) return;
+                await rest.update(path, {
+                    seen: news.seen,
+                    ...(looked.failed.length ? { lastError: `${looked.failed.join(', ')}: no answer` } : { checkedAt: at })
+                });
+            };
+            if (news && !news.fresh.length) return await keepSeen();
+
+            const timestamp = Date.now();
+            const channel = `boards/${record.boardId}/channels/${schedule.channelId}`;
+            await rest.create(`${channel}/messages`, {
                 channelId: schedule.channelId,
-                channelName: schedule.channelName || 'general',
-                mentions: [schedule.bot],
-                toolPolicy: 'auto',
-                settings: record.settings,
-                sealed: record.sealed,
-                selfOrigin: record.selfOrigin
-            },
-            retention: { successRetention: '1 hour', errorRetention: '1 day' }
-        });
-    } catch (error) {
-        await rest.update(path, { lastError: String((error as Error)?.message || error).slice(0, 300) }).catch(() => { });
-        throw error;
-    }
-    return true;
+                boardId: record.boardId,
+                authorId: record.uid,
+                postedBy: record.uid,
+                authorName: schedule.createdByName || 'User',
+                authorType: 'human',
+                content: [
+                    news && watch ? announcement(watch.query, news.fresh.length, record.settings.language) : '',
+                    schedule.bot ? `@${schedule.bot} ${schedule.text}` : ''
+                ].filter(Boolean).join('\n'),
+                mentions: schedule.bot ? [schedule.bot] : [],
+                ...(news ? { papers: forMessage(news.fresh) } : {}),
+                scheduled: record.scheduleId,
+                timestamp
+            });
+            // Stamps for unread dots; best effort, as in the app.
+            const stamp = { lastMessageAt: timestamp, lastMessageAuthorId: record.uid };
+            await Promise.all([rest.update(channel, stamp), rest.update(`boards/${record.boardId}`, stamp)]).catch(() => { });
+            await keepSeen();
+            if (!schedule.bot) return;
+            await env.BOT_REPLIES!.create({
+                id: `${record.uid}-${crypto.randomUUID()}`,
+                params: {
+                    uid: record.uid,
+                    boardId: record.boardId,
+                    channelId: schedule.channelId,
+                    channelName: schedule.channelName || 'general',
+                    mentions: [schedule.bot],
+                    // Titles and abstracts are strangers' text: a bot reading them gets no connected services.
+                    toolPolicy: news ? 'off' : 'auto',
+                    settings: record.settings,
+                    sealed: record.sealed,
+                    selfOrigin: record.selfOrigin
+                },
+                retention: { successRetention: '1 hour', errorRetention: '1 day' }
+            });
+        } catch (error) {
+            await rest.update(path, { lastError: String((error as Error)?.message || error).slice(0, 300) }).catch(() => { });
+            throw error;
+        }
+    };
+    return { isWatch: Boolean(schedule.watch), start };
 };
