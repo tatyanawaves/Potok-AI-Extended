@@ -8,7 +8,7 @@ import type { MessageAttachment } from '../types';
 const PAGE_SIZE = 40;
 
 /** Always read the server: an empty offline cache cannot confirm a purge. */
-async function drain(source: Query, beforeDelete?: (row: QueryDocumentSnapshot) => Promise<void>) {
+export async function drain(source: Query, beforeDelete?: (row: QueryDocumentSnapshot) => Promise<void>) {
     for (;;) {
         const page = await getDocsFromServer(query(source, limit(PAGE_SIZE)));
         if (page.empty) return;
@@ -20,6 +20,19 @@ async function drain(source: Query, beforeDelete?: (row: QueryDocumentSnapshot) 
         await batch.commit();
     }
 }
+
+/** Deletes messages, each after its own files are gone. */
+export const clearMessages = (
+    messages: Query, boardId: string, channelId: string,
+    removeFiles: (files: MessageAttachment[]) => Promise<void>
+) => drain(messages, async message => {
+    const files: MessageAttachment[] = message.data().attachments || [];
+    // References in a message cannot authorize cleanup in another board or DM.
+    const prefix = `board/${boardId}/`;
+    await removeFiles(files.filter(({ key }) => key.startsWith(prefix) && (
+        !key.slice(prefix.length).includes('/') || key.startsWith(`${prefix}channels/${channelId}/`)
+    )));
+});
 
 async function stopTasks(tasks: Query) {
     // Scan the entire scope before deleting anything, including tasks older
@@ -70,14 +83,7 @@ export async function purgeBoardData(
     await stopTasks(tasks);
 
     async function clearChannel(channel: DocumentReference) {
-        await drain(collection(channel, 'messages'), async message => {
-            const files: MessageAttachment[] = message.data().attachments || [];
-            // References in a message cannot authorize cleanup in another board or DM.
-            const prefix = `board/${boardId}/`;
-            await removeFiles(files.filter(({ key }) => key.startsWith(prefix) && (
-                !key.slice(prefix.length).includes('/') || key.startsWith(`${prefix}channels/${channel.id}/`)
-            )));
-        });
+        await clearMessages(collection(channel, 'messages'), boardId, channel.id, removeFiles);
         await drain(collection(channel, 'memory'));
         await drain(collection(channel, 'drafts'));
     }

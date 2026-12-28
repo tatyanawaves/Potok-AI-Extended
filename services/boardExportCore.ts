@@ -1,0 +1,78 @@
+import type { Board, BoardChannel, BoardMessage } from '../types';
+import type { DocumentAnalysis } from './documentAnalysisCore';
+import type { KnowledgeChunk, KnowledgeDoc } from './knowledgeCore';
+import type { MemoryNote } from './memoryCore';
+
+/** What a board's archive holds and how it reads. Pure; ./boardData collects and zips it. */
+
+export interface BoardArchive {
+    board: Board;
+    channels: { channel: BoardChannel, messages: BoardMessage[], summary: Record<string, unknown> | null }[];
+    notes: MemoryNote[];
+    knowledge: KnowledgeDoc[];
+    passages: KnowledgeChunk[];
+    analyses: DocumentAnalysis[];
+    tasks: Record<string, unknown>[];
+    schedules: Record<string, unknown>[];
+}
+
+/** A name safe as one part of a path inside the archive, on any system. */
+export const safeName = (name: string): string =>
+    name.normalize('NFC').replace(/[\u0000-\u001f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80) || 'file';
+
+/** Gives each name once: "a.md", then "a (2).md". */
+export const uniqueNames = () => {
+    const used = new Set<string>();
+    return (folder: string, name: string): string => {
+        const dot = name.lastIndexOf('.');
+        const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+        let path = `${folder}${stem}${ext}`;
+        for (let n = 2; used.has(path.toLowerCase()); n++) path = `${folder}${stem} (${n})${ext}`;
+        used.add(path.toLowerCase());
+        return path;
+    };
+};
+
+/** Search vectors mean nothing outside; tool server addresses can carry access keys. */
+const PRIVATE = new Set(['embedding', 'embeddingModel', 'toolServerUrl', 'toolServerUrls']);
+const json = (value: unknown): string => JSON.stringify(value, (key, v) => PRIVATE.has(key) ? undefined : v, 2);
+
+const when = (ms: number | undefined): string => ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '';
+
+/** Every text file of the archive; `files` says where each attachment went, by its key. */
+export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missing: string[], now: number): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const unique = uniqueNames();
+
+    for (const { channel, messages, summary } of a.channels) {
+        const name = safeName(channel.name);
+        out[unique('channels/', `${name}.md`)] = [`# ${channel.name}`, ...messages.map(m => [
+            `**${m.authorName}** · ${when(m.timestamp)}${m.threadId ? ' · ↳' : ''}`,
+            m.content,
+            ...(m.attachments ?? []).map(f => `📎 ${f.name}${files.has(f.key) ? ` → ${files.get(f.key)}` : ''}`)
+        ].join('\n'))].join('\n\n') + '\n';
+        out[unique('data/channels/', `${name}.json`)] = json({ channel, summary, messages });
+    }
+    for (const d of a.knowledge) {
+        const passages = a.passages.filter(p => p.docId === d.id).sort((x, y) => x.index - y.index);
+        out[unique('knowledge/', `${safeName(d.title)}.md`)] = [`# ${d.title}`,
+            ...passages.map(p => `§${p.index}${p.page ? `, p. ${p.page}` : ''}\n${p.text}`)].join('\n\n') + '\n';
+    }
+    for (const x of a.analyses) {
+        out[unique('analyses/', `${safeName(x.title)}.md`)] = [`# ${x.title}`, x.summary, ...x.findings.map(f =>
+            `- ${f.kind}: ${f.text} (${f.refs.map(n => `§${n}`).join(', ')})${f.quote ? `\n  «${f.quote}»${f.page ? `, p. ${f.page}` : ''}` : ''}`),
+        `AI: ${x.model}, ${when(x.createdAt)}`].join('\n\n') + '\n';
+    }
+    if (a.notes.length) out['notes.md'] = `# ${a.board.name}\n\n${a.notes.map(n => `- ${n.text} (${n.author}, ${when(n.createdAt)})`).join('\n')}\n`;
+    out['data/board.json'] = json(a.board);
+    out['data/notes.json'] = json(a.notes);
+    out['data/knowledge.json'] = json({ documents: a.knowledge, passages: a.passages });
+    out['data/analyses.json'] = json(a.analyses);
+    out['data/tasks.json'] = json(a.tasks);
+    out['data/schedules.json'] = json(a.schedules);
+    out['data/about.json'] = json({
+        board: a.board.name, exportedAt: new Date(now).toISOString(), format: 1,
+        messages: a.channels.reduce((n, c) => n + c.messages.length, 0), files: files.size, filesNotIncluded: missing
+    });
+    return out;
+};

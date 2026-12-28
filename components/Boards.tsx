@@ -1427,6 +1427,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     currentUid={currentUid}
                                     savedBots={savedBots}
                                     t={t}
+                                    language={settings.language}
                                     onClose={() => setSidePanel(null)}
                                     onViewProfile={onViewProfile}
                                     onSaveBot={member => handleSaveBot(member).catch(e => setError(e instanceof Error ? e.message : String(e)))}

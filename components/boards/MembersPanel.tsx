@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import BoardData from './BoardData';
 import { Board, BoardMember } from '../../types';
 import { isBot } from '../../services/mentions';
 import { toolServersOf } from '../../services/runtime/turn';
@@ -14,6 +15,7 @@ interface MembersPanelProps {
     currentUid?: string;
     savedBots: SavedBot[];
     t: any;
+    language: string;
     onClose: () => void;
     onViewProfile: (name: string, id?: string) => void;
     onSaveBot: (member: BoardMember) => void;
@@ -21,7 +23,9 @@ interface MembersPanelProps {
     openModal: (modal: Modal) => void;
 }
 
-const MembersPanel: React.FC<MembersPanelProps> = ({ activeBoard, currentUid, savedBots, t, onClose, onViewProfile, onSaveBot, onRemove, openModal }) => (
+const MembersPanel: React.FC<MembersPanelProps> = ({ activeBoard, currentUid, savedBots, t, language, onClose, onViewProfile, onSaveBot, onRemove, openModal }) => {
+    const [showData, setShowData] = useState(false);
+    return (
     <aside className="absolute lg:relative inset-y-0 right-0 z-20 w-full max-w-xs md:w-64 shrink-0 border-l border-slate-800 bg-slate-900 lg:bg-slate-900/30 flex flex-col shadow-2xl lg:shadow-none overflow-y-auto">
         <div className="p-4 border-b border-slate-800 font-mono text-[10px] uppercase tracking-widest text-slate-400 flex items-center justify-between">
             {t.members || 'Участники'}
@@ -98,6 +102,14 @@ const MembersPanel: React.FC<MembersPanelProps> = ({ activeBoard, currentUid, sa
             ))}
         </div>
 
+        <button
+            onClick={() => setShowData(true)}
+            className="mx-3 mb-3 py-2 rounded-lg text-slate-300 border border-slate-700 text-[10px] font-mono uppercase tracking-wider hover:bg-slate-800 transition-colors"
+        >
+            {t.boardData || 'Данные доски'}
+        </button>
+        {showData && <BoardData key={activeBoard.id} board={activeBoard} isOwner={activeBoard.ownerId === currentUid} language={language} onClose={() => setShowData(false)} />}
+
         {activeBoard.ownerId === currentUid && (
             <div className="p-3 border-t border-slate-800 space-y-2">
                 <InviteLink
@@ -133,6 +145,7 @@ const MembersPanel: React.FC<MembersPanelProps> = ({ activeBoard, currentUid, sa
             </div>
         )}
     </aside>
-);
+    );
+};
 
 export default MembersPanel;

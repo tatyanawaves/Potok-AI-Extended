@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { archiveTexts, safeName, uniqueNames, type BoardArchive } from '../services/boardExportCore';
+
+const archive = (): BoardArchive => ({
+    board: { id: 'b', name: 'Лаб', description: '', ownerId: 'o', memberIds: ['o'], createdAt: 1,
+        members: [{ id: 'bot', name: 'Bot', type: 'bot', role: 'member', addedAt: 1, toolServerUrl: 'https://t/?key=SECRET', toolServerUrls: ['https://u/SECRET'] }] } as any,
+    channels: [
+        { channel: { id: 'c1', name: 'a/b' } as any, summary: null, messages: [
+            { id: 'm', authorName: 'Аня', content: 'Привет', timestamp: 1_700_000_000_000, attachments: [{ key: 'k1', name: 'x.pdf' }, { key: 'k2', name: 'y.pdf' }] } as any] },
+        { channel: { id: 'c2', name: 'a b' } as any, summary: null, messages: [] }
+    ],
+    notes: [{ text: 'факт', author: 'Bot', createdAt: 1, embedding: 'VECTOR' }],
+    knowledge: [{ id: 'd', title: 'Статья' } as any],
+    passages: [{ docId: 'd', index: 2, page: 5, text: 'второй' }, { docId: 'd', index: 1, page: 4, text: 'первый' }] as any,
+    analyses: [{ title: 'Статья', summary: 'о чём', model: 'm', createdAt: 1, findings: [{ kind: 'result', text: 'вывод', refs: [2], quote: 'второй', page: 5 }] } as any],
+    tasks: [], schedules: []
+});
+
+describe('board archive', () => {
+    it('holds readable text and data, without vectors or tool server addresses', () => {
+        const files = archiveTexts(archive(), new Map([['k1', 'files/x.pdf']]), ['y.pdf'], 0);
+        expect(files['channels/a b.md']).toContain('**Аня** · 2023-11-14 22:13 UTC\nПривет\n📎 x.pdf → files/x.pdf\n📎 y.pdf');
+        // Two channels whose names come out the same both survive.
+        expect(files['channels/a b (2).md']).toBeDefined();
+        expect(files['knowledge/Статья.md']).toMatch(/§1, p\. 4\nпервый[^]*§2, p\. 5\nвторой/);
+        expect(files['analyses/Статья.md']).toContain('«второй», p. 5');
+        expect(JSON.parse(files['data/about.json'])).toMatchObject({ messages: 1, files: 1, filesNotIncluded: ['y.pdf'] });
+        expect(Object.values(files).join()).not.toMatch(/SECRET|VECTOR/);
+    });
+
+    it('never lets a name leave its folder', () => {
+        expect(safeName('../../etc/passwd')).toBe('etc passwd');
+        expect(safeName('..')).toBe('file');
+        expect(safeName('C:\\a\u0000b')).toBe('C a b');
+        const unique = uniqueNames();
+        expect([unique('f/', 'A.txt'), unique('f/', 'a.txt'), unique('f/', 'a.txt')]).toEqual(['f/A.txt', 'f/a (2).txt', 'f/a (3).txt']);
+    });
+});
