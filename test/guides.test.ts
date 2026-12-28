@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { GUIDES, guidesFor } from '../services/guides';
 import { GUIDES_EN } from '../services/guidesEn';
+import { GUIDES_KK } from '../services/guidesKk';
 
 const root = path.resolve(__dirname, '..');
 const sources = [
@@ -38,5 +39,20 @@ describe('learning guides', () => {
             expect(JSON.stringify(guide), guide.id).not.toMatch(/[А-Яа-яЁё]/);
         }
         expect(guidesFor('ru')).toBe(GUIDES);
+    });
+
+    it('has every guide in Kazakh, complete, with the same links and nothing left in Russian', () => {
+        expect(Object.keys(GUIDES_KK).sort()).toEqual(GUIDES.map(g => g.id).sort());
+        for (const guide of guidesFor('kk')) {
+            const ru = GUIDES.find(g => g.id === guide.id)!;
+            expect(guide.steps.length, guide.id).toBe(ru.steps.length);
+            expect((guide.notes || []).length, guide.id).toBe((ru.notes || []).length);
+            expect((guide.links || []).map(l => l.url), guide.id).toEqual((ru.links || []).map(l => l.url));
+            // Names such as "Google Cloud Run" are the same in both.
+            const same = [guide.summary, ...guide.steps, ...(guide.notes || [])]
+                .filter(text => [ru.summary, ...ru.steps, ...(ru.notes || [])].includes(text));
+            expect(same, guide.id).toEqual([]);
+            for (const text of [guide.summary, ...guide.steps, ...(guide.notes || [])]) expect(text, guide.id).toMatch(/[әғқңөұүһі]/i);
+        }
     });
 });

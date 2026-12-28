@@ -4,10 +4,11 @@
  *
  * Kept as data so every "?" in the interface and the help centre read from
  * the same place, and a guide can be fixed without touching a component.
- * English versions live in guidesEn.
+ * English and Kazakh versions live in guidesEn and guidesKk.
  */
 
 import { GUIDES_EN } from './guidesEn';
+import { GUIDES_KK } from './guidesKk';
 
 export interface GuideLink {
     label: string;
@@ -370,9 +371,13 @@ export const GUIDES: Guide[] = [
     }
 ];
 
-/** The guides in the interface language: English for 'en', Russian otherwise. */
-export const guidesFor = (language?: string): Guide[] =>
-    language === 'en' ? GUIDES.map(g => ({ ...g, ...GUIDES_EN[g.id] })) : GUIDES;
+const TRANSLATED: Record<string, typeof GUIDES_EN> = { en: GUIDES_EN, kk: GUIDES_KK };
+
+/** The guides in the interface language; Russian unless there is a translation. */
+export const guidesFor = (language?: string): Guide[] => {
+    const translated = TRANSLATED[language || ''];
+    return translated ? GUIDES.map(g => ({ ...g, ...translated[g.id] })) : GUIDES;
+};
 
 export const guideById = (id: string, language?: string): Guide | undefined =>
     guidesFor(language).find(g => g.id === id);
