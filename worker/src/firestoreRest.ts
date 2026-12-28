@@ -173,6 +173,28 @@ export class FirestoreRest {
         if (response.status !== 404) await this.ok(response, `delete ${path}`);
     }
 
+    private async commit(writes: unknown[], what: string): Promise<void> {
+        await this.ok(await this.request(':commit', { method: 'POST', body: JSON.stringify({ writes }) }), what);
+    }
+
+    private nameOf(path: string): string {
+        return `${this.base.slice(this.base.indexOf('/v1/') + 4)}/${path}`;
+    }
+
+    /** Deletes documents in one write: all of them or none. */
+    async deleteAll(paths: string[]): Promise<void> {
+        await this.commit(paths.map(path => ({ delete: this.nameOf(path) })), 'delete');
+    }
+
+    /** Updates single keys of a map field, leaving its other keys as they are now. */
+    async updateNested(path: string, field: string, data: Record<string, unknown>): Promise<void> {
+        await this.commit([{
+            update: { name: this.nameOf(path), fields: toFields({ [field]: data }) },
+            updateMask: { fieldPaths: Object.keys(data).map(key => `${field}.${key}`) },
+            currentDocument: { exists: true }
+        }], `update ${path}`);
+    }
+
     async query(parentPath: string, structuredQuery: Record<string, unknown>): Promise<Array<{ id: string, data: Record<string, any> }>> {
         const parent = parentPath ? `/${parentPath}` : '';
         const rows = await this.ok(await this.request(`${parent}:runQuery`, {

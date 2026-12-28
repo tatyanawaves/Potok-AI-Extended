@@ -40,6 +40,7 @@ import ComputerPanel from './ComputerPanel';
 import ModelPicker from './ModelPicker';
 import MessageItem from './boards/MessageItem';
 import MembersPanel from './boards/MembersPanel';
+import { retentionNotice } from './boards/BoardData';
 import PaperLibrary from './boards/PaperLibrary';
 import DecisionLog from './boards/DecisionLog';
 import BlindLabeling from './boards/BlindLabeling';
@@ -1312,6 +1313,9 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     <button type="button" className="block mx-auto text-xs text-indigo-300" onClick={history.load} disabled={history.status === 'busy'}>
                                         {history.status === 'error' ? t.historyRetry : history.status === 'busy' ? t.historyLoading : t.historyOlder}
                                     </button>
+                                )}
+                                {activeBoard && history.status === 'done' && retentionNotice(activeBoard, settings.language) && (
+                                    <p className="text-center text-xs text-slate-500">{retentionNotice(activeBoard, settings.language)}</p>
                                 )}
                                 {messages.length === 0 ? (
                                     <p className="text-center text-slate-600 text-xs py-12 leading-relaxed">

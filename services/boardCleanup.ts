@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore';
 import type { DocumentReference, Firestore, Query, QueryDocumentSnapshot } from 'firebase/firestore';
 import type { MessageAttachment } from '../types';
+import { filesOf } from './retentionCore.ts';
 
 const PAGE_SIZE = 40;
 
@@ -26,12 +27,7 @@ export const clearMessages = (
     messages: Query, boardId: string, channelId: string,
     removeFiles: (files: MessageAttachment[]) => Promise<void>
 ) => drain(messages, async message => {
-    const files: MessageAttachment[] = message.data().attachments || [];
-    // References in a message cannot authorize cleanup in another board or DM.
-    const prefix = `board/${boardId}/`;
-    await removeFiles(files.filter(({ key }) => key.startsWith(prefix) && (
-        !key.slice(prefix.length).includes('/') || key.startsWith(`${prefix}channels/${channelId}/`)
-    )));
+    await removeFiles(filesOf(message.data(), boardId, channelId));
 });
 
 async function stopTasks(tasks: Query) {

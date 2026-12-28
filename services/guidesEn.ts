@@ -239,6 +239,20 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
         ],
         notes: ['If the tab is in the background and browser notifications are allowed, a system notification comes too.']
     },
+    'retention': {
+        title: 'Erasing old messages by term',
+        summary: 'Off by default. The board owner turns it on and off.',
+        steps: [
+            '“Members” → “Board data” → “Erase by term”: choose the term and press “Turn on”.',
+            'The server first erases what is past the term 7 days after that, then once a week.',
+            '“Turn off” stops it at once.'
+        ],
+        notes: [
+            'Messages past the term go with their files, and so do notes and finished tasks. Documents, papers, decisions, labelling, screening and calculations stay.',
+            'What is erased cannot be restored. The board archive is downloaded in the same window.',
+            'If the owner changes their password, the erasing stops and the board says so: it has to be turned on again.'
+        ]
+    },
     'schedules': {
         title: 'Bots on a schedule',
         summary: 'For example: weekdays at 9:00 — @bot, a news digest on a topic.',

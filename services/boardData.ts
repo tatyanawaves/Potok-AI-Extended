@@ -11,6 +11,7 @@ import { labelingFrom } from './labeling';
 import { joinParts } from './screeningCore';
 import { isOpen } from './labelingCore';
 import { forgetKnowledge } from './firestoreStore';
+import { TASK_OVER } from './retentionCore';
 import { BoardArchive, archiveTexts, safeName, uniqueNames } from './boardExportCore';
 
 /** Taking a board's data out, and erasing part of it. Whole boards are deleted in ./boards. */
@@ -120,7 +121,7 @@ export const eraseHistory = async (board: Board, cutoff: number): Promise<void> 
     const tasks = await getDocsFromServer(query(of(boardId, 'tasks'), where('createdAt', '<', cutoff)));
     // A task still at work is left alone: it would write itself back.
     for (const task of tasks.docs) {
-        if (['done', 'stopped', 'failed'].includes(task.data().status)) await deleteDoc(task.ref);
+        if (TASK_OVER.includes(task.data().status)) await deleteDoc(task.ref);
     }
 };
 

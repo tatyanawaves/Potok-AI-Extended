@@ -16,7 +16,7 @@ const WORKER: string = (import.meta.env.VITE_PIPEDREAM_WORKER_URL || '').replace
 
 export const schedulesAvailable = (): boolean => Boolean(WORKER);
 
-const callWorker = async (path: string, body: unknown) => {
+export const callWorker = async (path: string, body: unknown) => {
     const user = auth.currentUser;
     if (!user) throw new Error('Not signed in');
     const response = await fetch(`${WORKER}${path}`, {

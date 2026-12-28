@@ -299,6 +299,8 @@ export interface Board {
    */
   lastMessageAt?: number;
   lastMessageAuthorId?: string;
+  /** Older messages are erased by the server; absent: nothing is (services/retentionCore). */
+  retention?: { days: number, nextAt: number };
 }
 
 export interface BoardChannel {

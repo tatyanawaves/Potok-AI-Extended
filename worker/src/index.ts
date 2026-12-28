@@ -29,6 +29,7 @@ import { handleBotReply, handleBotReplyStatus, type ReplyEnv } from './botReplie
 import { handlePaperSearch } from './paperWatch';
 import { handleScheduleSave, handleScheduleDelete, runDueSchedules } from './schedules';
 import { handleSchedulePost, handleUnschedulePost, runDueScheduledPosts } from './scheduledPosts';
+import { handleRetention, runRetention } from './retention';
 import { botKey } from './botKey';
 import { handleNeonFeed, type NeonFeedEnv } from './neonFeed';
 import { handleIndependentReview, type ReviewEnv } from './independentReview';
@@ -716,6 +717,11 @@ const worker = {
         if (published) console.log(`[scheduledPosts] published ${published}`);
         const started = await runDueSchedules(env, controller.scheduledTime);
         if (started) console.log(`[schedules] started ${started}`);
+        // Four times an hour is enough, and KV allows only so many listings a day.
+        if (Math.floor(controller.scheduledTime / 300_000) % 3 === 1) {
+            const erased = await runRetention(env, controller.scheduledTime).catch(error => { console.error('[retention]', error); return 0; });
+            if (erased) console.log(`[retention] erased ${erased}`);
+        }
     },
 
     async fetch(request: Request, env: Env): Promise<Response> {
@@ -836,6 +842,7 @@ const worker = {
             if (url.pathname === '/machine') return await handleMachine(request, env, uid, reply, cors);
             if (url.pathname === '/schedules/save') return await handleScheduleSave(request, env, uid, idToken, reply);
             if (url.pathname === '/schedules/delete') return await handleScheduleDelete(request, env, uid, reply);
+            if (url.pathname === '/retention') return await handleRetention(request, env, uid, idToken, reply);
             if (url.pathname === '/papers/search') return await handlePaperSearch(request, env, uid, idToken, reply);
             if (url.pathname === '/posts/schedule') return await handleSchedulePost(request, env, uid, idToken, reply);
             if (url.pathname === '/posts/unschedule') return await handleUnschedulePost(request, env, uid, reply);
