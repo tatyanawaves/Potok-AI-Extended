@@ -29,11 +29,19 @@ const firebaseConfig = {
 export const usingEmulators = import.meta.env.VITE_FIREBASE_EMULATORS === '1';
 
 const EMULATOR_PROJECT = 'demo-potok';
+const usingReviewStaging = import.meta.env.VITE_REVIEW_STAGING === 'true';
+const stagingProject = import.meta.env.VITE_REVIEW_FIREBASE_PROJECT_ID;
+if (usingReviewStaging && (!stagingProject || stagingProject === firebaseConfig.projectId || usingEmulators)) {
+    throw new Error('Review staging is not isolated');
+}
 
 // Initialize Firebase
 const app = initializeApp(usingEmulators
   ? { apiKey: 'demo-key', authDomain: `${EMULATOR_PROJECT}.firebaseapp.com`, projectId: EMULATOR_PROJECT }
-  : firebaseConfig);
+  : usingReviewStaging ? {
+    projectId: stagingProject, authDomain: `${stagingProject}.firebaseapp.com`,
+    apiKey: import.meta.env.VITE_REVIEW_FIREBASE_API_KEY, appId: import.meta.env.VITE_REVIEW_FIREBASE_APP_ID
+  } : firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 
@@ -43,7 +51,7 @@ if (usingEmulators) {
 }
 
 // Analytics has no emulator and would report test sessions as real traffic.
-export const analytics = usingEmulators ? null : getAnalytics(app);
+export const analytics = usingEmulators || usingReviewStaging ? null : getAnalytics(app);
 export const googleProvider = new GoogleAuthProvider();
 
 // Ask which account to use rather than silently reusing the one the browser

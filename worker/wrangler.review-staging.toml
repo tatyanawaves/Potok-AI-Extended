@@ -1,0 +1,19 @@
+# Explicitly select this configuration only for potok-neon-staging.
+# No production Pipedream, feed, task, R2, KV, browser or workflow bindings.
+name = "potok-neon-staging"
+main = "src/reviewStaging.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Locked until a dedicated, verified non-production Firebase environment exists.
+FIREBASE_PROJECT_ID = ""
+REVIEW_STAGING_FIREBASE_PROJECT_ID = ""
+ALLOWED_ORIGINS = ""
+INDEPENDENT_REVIEW_ENABLED = "false"
+
+[triggers]
+crons = []
+
+[observability]
+enabled = false

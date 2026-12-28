@@ -2,9 +2,14 @@ import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import { validateReviewStaging } from './services/reviewStagingConfig';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
+  const reviewStaging = env.VITE_REVIEW_STAGING === 'true' ||
+    process.env.VERCEL_GIT_COMMIT_REF?.startsWith('integration/independent-review-') ||
+    (process.env.VERCEL_ENV === 'preview' && env.VITE_INDEPENDENT_REVIEW === 'true');
+  if (reviewStaging) validateReviewStaging(env);
   return {
     server: {
       port: 3000,
@@ -33,6 +38,7 @@ export default defineConfig(({ mode }) => {
       }
     },
     define: {
+      'import.meta.env.VITE_REVIEW_STAGING': JSON.stringify(Boolean(reviewStaging) ? 'true' : 'false'),
       'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
     },

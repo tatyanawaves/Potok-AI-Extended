@@ -1,8 +1,8 @@
 import { auth } from './firebase';
 import type { ReviewCard, ReviewConfig, ReviewListItem, ReviewOperation, ReviewSnapshot } from '../types';
 
-const endpoint: string = (import.meta.env.VITE_REVIEW_WORKER_URL ||
-    import.meta.env.VITE_TASKS_WORKER_URL || import.meta.env.VITE_PIPEDREAM_WORKER_URL || '').replace(/\/$/, '');
+// No fallback to the production feed, tasks or integration Worker.
+const endpoint: string = (import.meta.env.VITE_REVIEW_WORKER_URL || '').replace(/\/$/, '');
 export const reviewUiEnabled = import.meta.env.VITE_INDEPENDENT_REVIEW === 'true' && Boolean(endpoint);
 
 export async function reviewRequest<T>(

@@ -94,6 +94,7 @@ const App: React.FC = () => {
    * number rather than a guess.
    */
   const [pendingDoc, setPendingDoc] = useState<{ name: string, chunks: string[] } | null>(null);
+  const [publicDocConsent, setPublicDocConsent] = useState(false);
   const [docProgress, setDocProgress] = useState<{ done: number, total: number } | null>(null);
 
   /**
@@ -850,6 +851,7 @@ const App: React.FC = () => {
         throw new Error(t.emptyDocument || 'В документе не нашлось текста');
       }
 
+      setPublicDocConsent(false);
       setPendingDoc({ name: file.name, chunks: doc.chunks });
     } catch (err: any) {
       setError(t.uploadError + ": " + err.message);
@@ -861,7 +863,8 @@ const App: React.FC = () => {
   /** Analyses the fragments of the confirmed document, one post each. */
   const runDocumentAnalysis = async () => {
     if (!requirePro()) return;
-    if (!pendingDoc) return;
+    if (!pendingDoc || !publicDocConsent) return;
+    setPublicDocConsent(false);
 
     const { name, chunks } = pendingDoc;
     setPendingDoc(null);
@@ -1389,18 +1392,26 @@ const App: React.FC = () => {
                 ? `${t.analysisModelHint || 'Разбор идёт на быстрой модели'} ${DOCUMENT_ANALYSIS_MODEL} — ${t.aboutSecondsPerFragment || 'около 10 секунд на фрагмент'}.`
                 : (t.freeModelSlowHint || 'На бесплатной модели один фрагмент может занять минуту-две.')}
             </p>
+            <div className="mb-4 rounded-lg border border-amber-600/60 bg-amber-950/30 p-3 text-sm text-amber-200" role="note">
+              {settings.language === 'en' ? 'Public AI analysis: the selected fragments are sent to your configured external model, and the filename and analysis results appear in the public feed. Do not use this for confidential manuscripts. Use Independent Review for a selected synthetic text instead.' : settings.language === 'kk' ? 'Ашық AI талдауы: үзінділер сыртқы модельге жіберіледі, файл атауы мен талдау нәтижелері ашық лентада жарияланады. Құпия құжаттарды қолданбаңыз. Синтетикалық мәтін үшін тәуелсіз тексеруді таңдаңыз.' : 'Публичный ИИ-разбор: фрагменты отправляются настроенной внешней модели, имя файла и результаты анализа публикуются в открытой ленте. Не используйте этот режим для конфиденциальных рукописей. Для выбранного синтетического текста используйте независимую проверку.'}
+            </div>
+            <label className="mb-4 flex items-start gap-2 text-sm text-slate-200">
+              <input type="checkbox" checked={publicDocConsent} onChange={event => setPublicDocConsent(event.target.checked)} className="mt-1" />
+              {settings.language === 'en' ? 'I explicitly agree to external AI processing and public publication.' : settings.language === 'kk' ? 'Сыртқы AI өңдеуге және ашық жариялауға келісемін.' : 'Я явно согласна/согласен на передачу внешней ИИ-модели и открытую публикацию.'}
+            </label>
             <div className="flex space-x-3">
               <button
-                onClick={() => setPendingDoc(null)}
+                onClick={() => { setPendingDoc(null); setPublicDocConsent(false); }}
                 className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-bold font-mono text-[10px] uppercase tracking-wider transition-colors"
               >
                 {t.cancel || 'Отмена'}
               </button>
               <button
                 onClick={runDocumentAnalysis}
-                className="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 font-bold font-mono text-[10px] uppercase tracking-wider shadow-lg shadow-indigo-900/20 transition-colors"
+                disabled={!publicDocConsent}
+                className="disabled:opacity-40 disabled:cursor-not-allowed flex-1 py-2.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 font-bold font-mono text-[10px] uppercase tracking-wider shadow-lg shadow-indigo-900/20 transition-colors"
               >
-                {t.start || 'Запустить'}
+                {settings.language === 'en' ? 'Process and publish' : settings.language === 'kk' ? 'Өңдеу және жариялау' : 'Разобрать и опубликовать'}
               </button>
             </div>
           </div>

@@ -28,7 +28,7 @@ export function ReviewInboxButton() {
     const review = useContext(ReviewContext);
     if (!review?.available) return null;
     return <button type="button" className={action} onClick={() => review.open()}
-        aria-label={review.t.title} title={review.t.title}>✓✓</button>;
+        aria-label={review.t.title} title={review.t.title}>✓✓ <span className="hidden lg:inline">{review.t.title}</span></button>;
 }
 
 export function ReviewProvider({ language, contacts, children }: {
