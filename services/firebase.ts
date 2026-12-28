@@ -271,6 +271,10 @@ export const updateUserProfile = async (userId: string, data: any) => {
     await setDoc(userDoc, cleanData, { merge: true });
 };
 
+/** Adds or removes one subscription without rewriting the list, so other devices' changes survive. */
+export const setFollowing = (userId: string, targetUid: string, follow: boolean) =>
+    setDoc(doc(db, 'users', userId), { following: follow ? arrayUnion(targetUid) : arrayRemove(targetUid) }, { merge: true });
+
 export const getUserProfile = async (userId: string) => {
     const userDoc = doc(db, 'users', userId);
     const snapshot = await getDoc(userDoc);

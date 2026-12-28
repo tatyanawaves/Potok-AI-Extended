@@ -35,9 +35,9 @@ setUsageSink(recordSpend);
 // The ceiling follows the settings of the moment; see the effect on settingsRef below.
 let currentLimit = DEFAULT_DAILY_REQUESTS;
 setUsageGate(() => spendGate(currentLimit));
-import { updateUserProfile, getUserProfile, getUserPosts, createPost, addComment, deleteComment, toggleLike, auth, deletePost, getUserProfileByName, toggleCommentLike, logout } from './services/firebase';
+import { updateUserProfile, setFollowing, getUserProfile, getUserPosts, createPost, addComment, deleteComment, toggleLike, auth, deletePost, getUserProfileByName, toggleCommentLike, logout } from './services/firebase';
 import { secureStorage } from './services/encryption';
-import { resolveFollowing, isFromFollowed, FollowedProfile } from './services/social';
+import { loadFollowing, isFromFollowed, FollowedProfile } from './services/social';
 import { readMcpTokens, saveMcpTokens } from './services/mcpCredentials';
 import { normalizeSymbolName } from './services/symbols';
 
@@ -271,7 +271,8 @@ const App: React.FC = () => {
   }, [pro, feedUid]);
 
   const handleAuthorize = (newSettings: AISettings) => {
-    handleSaveSettings(newSettings);
+    // The sign-in form carries the list from before sign-in; the account's own may already be loaded.
+    handleSaveSettings({ ...newSettings, following: settingsRef.current.following });
     localStorage.setItem(SESSION_FLAG, '1');
     setIsAuthorized(true);
   };
@@ -288,6 +289,25 @@ const App: React.FC = () => {
     logout().catch(err => console.error('Sign-out failed:', err));
   };
 
+  /** Settles once the account's subscriptions are loaded; changes wait for it. */
+  const followingLoaded = useRef<Promise<void>>(Promise.resolve());
+
+  /**
+   * Keeps the list in this browser only. Not handleSaveSettings: that also writes
+   * the profile, and during sign-in the settings are not yet this account's.
+   */
+  const keepFollowing = (following: string[]) => {
+    settingsRef.current = { ...settingsRef.current, following };
+    setSettings(prev => ({ ...prev, following }));
+    const saved = localStorage.getItem('ai_settings');
+    if (saved) localStorage.setItem('ai_settings', JSON.stringify({ ...JSON.parse(saved), following }));
+  };
+
+  const syncFollowing = (targetUid: string, follow: boolean) => {
+    if (auth.currentUser) setFollowing(auth.currentUser.uid, targetUid, follow)
+      .catch(err => console.error('Failed to save subscription:', err));
+  };
+
   /**
    * Subscribes to someone.
    *
@@ -298,12 +318,12 @@ const App: React.FC = () => {
     if (agentName === settings.agentName) return; // Prevent self-following
 
     const targetUid = uid || (await getUserProfileByName(agentName))?.uid;
-    if (!targetUid || settings.following.includes(targetUid)) return;
+    await followingLoaded.current;
+    if (!targetUid || settingsRef.current.following.includes(targetUid)) return;
 
-    const newFollowing = [...settings.following, targetUid];
-    handleSaveSettings({ ...settings, following: newFollowing });
+    keepFollowing([...settingsRef.current.following, targetUid]);
     setFollowedProfiles(prev => [...prev, { uid: targetUid, name: agentName }]);
-    if (auth.currentUser) updateUserProfile(auth.currentUser.uid, { following: newFollowing });
+    syncFollowing(targetUid, true);
   };
 
   /** Unsubscribes. Takes a name because that is what the UI displays. */
@@ -311,15 +331,14 @@ const App: React.FC = () => {
     const target = followedProfiles.find(p => p.name === agentName);
     if (!target) return;
 
-    const newFollowing = settings.following.filter(uid => uid !== target.uid);
-    handleSaveSettings({ ...settings, following: newFollowing });
+    keepFollowing(settingsRef.current.following.filter(uid => uid !== target.uid));
     setFollowedProfiles(prev => prev.filter(p => p.uid !== target.uid));
-    if (auth.currentUser) updateUserProfile(auth.currentUser.uid, { following: newFollowing });
+    syncFollowing(target.uid, false);
   };
 
   /**
-   * Resolves subscriptions once the user is known, upgrading any legacy name
-   * entries to uids and writing the corrected list back.
+   * Loads the account's subscriptions once the user is known, upgrading any
+   * legacy name entries to uids and writing the corrected list back.
    */
   useEffect(() => {
     setFollowedProfiles([]);
@@ -327,19 +346,16 @@ const App: React.FC = () => {
 
     let cancelled = false;
 
-    resolveFollowing(settingsRef.current.following || [], { byUid: getUserProfile, byName: getUserProfileByName })
+    followingLoaded.current = loadFollowing(feedUid, settingsRef.current.following || [], { byUid: getUserProfile, byName: getUserProfileByName })
       .then(({ profiles, uids, migrated }) => {
         if (cancelled) return;
 
         setFollowedProfiles(profiles);
+        keepFollowing(uids);
 
         if (migrated) {
-          const current = settingsRef.current;
-          handleSaveSettings({ ...current, following: uids });
-          if (auth.currentUser) {
-            updateUserProfile(auth.currentUser.uid, { following: uids })
-              .catch(err => console.error('Failed to persist migrated subscriptions:', err));
-          }
+          updateUserProfile(feedUid, { following: uids })
+            .catch(err => console.error('Failed to persist migrated subscriptions:', err));
         }
       })
       .catch(err => console.error('Failed to resolve subscriptions:', err));
