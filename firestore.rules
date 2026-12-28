@@ -457,6 +457,77 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && isBoardOwner(boardId);
       }
+      // LABELINGS: two people label the same texts blind (services/labeling.ts).
+      // Until both are in `done`, each can read only their own labels; handing
+      // them in freezes them.
+      match /labelings/{setId} {
+        function setPath() {
+          return /databases/$(database)/documents/boards/$(boardId)/labelings/$(setId);
+        }
+        function labelSet() {
+          return get(setPath()).data;
+        }
+        function bothDone() {
+          return labelSet().done.hasAll(labelSet().raters);
+        }
+        function erases() {
+          return isBoardMember(boardId) && (isBoardOwner(boardId) || labelSet().createdBy == request.auth.uid);
+        }
+        /** Values a label can take: -1 is "none yet", then the categories' numbers. */
+        function allowed(from) {
+          return [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9][from:labelSet().categories.size() + 1];
+        }
+        function mine() {
+          return getAfter(/databases/$(database)/documents/boards/$(boardId)/labelings/$(setId)/labels/$(request.auth.uid)).data.labels;
+        }
+        allow read: if isBoardMember(boardId);
+        allow create: if isBoardMember(boardId) && boardOpen(boardId)
+                      && request.resource.data.keys().hasOnly(['title', 'instructions', 'categories', 'count', 'raters', 'raterNames',
+                         'done', 'createdBy', 'createdByName', 'createdAt'])
+                      && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+                      && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 4000
+                      && request.resource.data.categories is list && request.resource.data.categories.size() >= 2 && request.resource.data.categories.size() <= 10
+                      && request.resource.data.count is int && request.resource.data.count >= 1 && request.resource.data.count <= 500
+                      && request.resource.data.raters is list && request.resource.data.raters.size() == 2
+                      && request.resource.data.raters.toSet().size() == 2
+                      && boardData(boardId).memberIds.hasAll(request.resource.data.raters)
+                      && request.resource.data.raterNames is list && request.resource.data.raterNames.size() == 2
+                      && request.resource.data.done == []
+                      && request.resource.data.createdBy == request.auth.uid
+                      && request.resource.data.createdByName is string && request.resource.data.createdByName.size() <= 60
+                      && request.resource.data.createdAt == request.time;
+        // Handing in: only one's own, only complete, only once.
+        allow update: if isBoardMember(boardId) && boardOpen(boardId)
+                      && request.auth.uid in resource.data.raters && !(request.auth.uid in resource.data.done)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
+                      && request.resource.data.done == resource.data.done.concat([request.auth.uid])
+                      && mine().size() == resource.data.count && !(-1 in mine());
+        allow delete: if isBoardMember(boardId) && (isBoardOwner(boardId) || resource.data.createdBy == request.auth.uid);
+
+        match /content/{part} {
+          allow read: if isBoardMember(boardId);
+          // Written together with the set and never changed.
+          allow create: if isBoardMember(boardId) && part == 'items' && !exists(setPath())
+                        && getAfter(setPath()).data.createdBy == request.auth.uid
+                        && request.resource.data.keys().hasOnly(['items']) && request.resource.data.items is list
+                        && request.resource.data.items.size() == getAfter(setPath()).data.count;
+          allow delete: if erases();
+        }
+        match /labels/{who} {
+          allow read: if isBoardMember(boardId) && (who == request.auth.uid || bothDone());
+          allow create, update: if isBoardMember(boardId) && boardOpen(boardId)
+                        && request.auth.uid in labelSet().raters
+                        && request.resource.data.keys().hasOnly(['labels'])
+                        && ((who == request.auth.uid && !(who in labelSet().done)
+                             && request.resource.data.labels is list && request.resource.data.labels.size() == labelSet().count
+                             && request.resource.data.labels.hasOnly(allowed(0)))
+                          // What the two settle on where they differed.
+                          || (who == 'final' && bothDone()
+                             && request.resource.data.labels is map && request.resource.data.labels.size() <= labelSet().count
+                             && request.resource.data.labels.values().hasOnly(allowed(1))));
+          allow delete: if erases();
+        }
+      }
       // PAPERS: the board's library (services/papers.ts). Any member adds,
       // edits the shared note and marks a paper as read, for themselves only.
       match /papers/{paperId} {

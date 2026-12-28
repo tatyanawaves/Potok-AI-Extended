@@ -14,6 +14,7 @@ const archive = (): BoardArchive => ({
     passages: [{ docId: 'd', index: 2, page: 5, text: 'второй' }, { docId: 'd', index: 1, page: 4, text: 'первый' }] as any,
     analyses: [{ title: 'Статья', summary: 'о чём', model: 'm', createdAt: 1, findings: [{ kind: 'result', text: 'вывод', refs: [2], quote: 'второй', page: 5 }] } as any],
     papers: [{ title: 'Deep learning', authors: ['LeCun, Yann'], year: 2015 } as any], tasks: [], schedules: [],
+    labelings: [{ set: { id: 's', title: 'Тон', categories: ['да', 'нет'], raters: ['u', 'v'], raterNames: ['Аня', 'Боб'] } as any, items: ['a, b', 'c'], labels: { u: [0, 1], v: [0, 0], final: { 1: 1 } } }],
     decisions: [1, 2].map(version => ({ entry: 'e', version, decision: `решение ${version}`, reason: '', hypothesis: '', method: '', withdrawn: version === 2, source: null, by: 'u', byName: 'Аня', at: version }))
 });
 
@@ -27,6 +28,7 @@ describe('board archive', () => {
         expect(files['analyses/Статья.md']).toContain('«второй», p. 5');
         expect(JSON.parse(files['data/about.json'])).toMatchObject({ messages: 1, files: 1, filesNotIncluded: ['y.pdf'] });
         expect(files['decisions.md']).toMatch(/## v2 .* withdrawn\n\n\*\*decision:\*\* решение 2\n\n### v1 /);
+        expect(files['labelings/Тон.csv']).toBe('\ufeffn,text,Аня,Боб,final\r\n1,"a, b",да,да,да\r\n2,c,нет,да,нет\r\n');
         expect(files['papers.bib']).toContain('@article{LeCun2015');
         expect(Object.values(files).join()).not.toMatch(/SECRET|VECTOR/);
     });

@@ -65,6 +65,14 @@ async function stopTasks(tasks: Query) {
     }
 }
 
+/** A labelling's parts are removed by name: unfinished labels cannot even be listed. The set goes last, so a failure can be repeated. */
+export const eraseLabeling = async (store: Firestore, boardId: string, id: string, raters: string[]): Promise<void> => {
+    const set = doc(store, 'boards', boardId, 'labelings', id);
+    await Promise.all([...raters, 'final'].map(who => deleteDoc(doc(set, 'labels', who))));
+    await deleteDoc(doc(set, 'content', 'items'));
+    await deleteDoc(set);
+};
+
 /** Keep the parent (and thus the owner's access) until all children are gone. */
 export async function purgeBoardData(
     db: Firestore, boardId: string, channelId: string | undefined,
@@ -97,6 +105,7 @@ export async function purgeBoardData(
         await drain(collection(board, 'invites'));
         await drain(collection(board, 'decisions'));
         await drain(collection(board, 'papers'));
+        for (const set of (await getDocsFromServer(collection(board, 'labelings'))).docs) await eraseLabeling(db, boardId, set.id, set.data().raters);
         await drain(collection(board, 'analyses'));
         await drain(collection(board, 'kbChunks'));
         await drain(collection(board, 'knowledge'));

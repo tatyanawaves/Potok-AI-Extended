@@ -3,6 +3,7 @@ import type { DocumentAnalysis } from './documentAnalysisCore';
 import type { KnowledgeChunk, KnowledgeDoc } from './knowledgeCore';
 import { toBibtex, type Paper } from './papersCore';
 import { FIELDS, byEntry, type DecisionVersion } from './decisionsCore';
+import { toCsv, type Labeling } from './labelingCore';
 import type { MemoryNote } from './memoryCore';
 
 /** What a board's archive holds and how it reads. Pure; ./boardData collects and zips it. */
@@ -16,6 +17,8 @@ export interface BoardArchive {
     analyses: DocumentAnalysis[];
     papers: Paper[];
     decisions: DecisionVersion[];
+    /** `labels` by who made them, and `final`; empty while the labelling is blind. */
+    labelings: { set: Labeling, items: string[], labels: Record<string, any> }[];
     tasks: Record<string, unknown>[];
     schedules: Record<string, unknown>[];
 }
@@ -74,6 +77,11 @@ export const archiveTexts = (a: BoardArchive, files: Map<string, string>, missin
         ...FIELDS.filter(f => v[f]).map(f => `**${f}:** ${v[f]}`)
     ].join('\n\n')).join('\n\n'))].join('\n\n') + '\n';
     out['data/decisions.json'] = json(a.decisions);
+    for (const { set, items, labels } of a.labelings) {
+        const [first, second] = set.raters.map(r => labels[r]);
+        if (first && second) out[unique('labelings/', `${safeName(set.title)}.csv`)] = `\ufeff${toCsv(set, items, first, second, labels.final ?? {})}`;
+    }
+    out['data/labelings.json'] = json(a.labelings);
     if (a.papers.length) out['papers.bib'] = toBibtex(a.papers);
     out['data/papers.json'] = json(a.papers);
     out['data/board.json'] = json(a.board);

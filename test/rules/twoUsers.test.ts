@@ -343,6 +343,90 @@ describe('papers', () => {
     });
 });
 
+describe('blind labelling', () => {
+    const as = (uid: string) => env.authenticatedContext(uid).firestore();
+    const at = 'boards/b1/labelings/s1';
+
+    it('keeps labels apart until both hand them in, then freezes them', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { getDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, arrayUnion } = await import('firebase/firestore');
+        const { eraseLabeling } = await import('../../services/boardCleanup');
+        await env.withSecurityRulesDisabled(async c => {
+            const all = [...members, { id: 'carol', name: 'Carol', type: 'human', role: 'member', addedAt: 4 }];
+            await setDoc(doc(c.firestore(), 'boards/b1'), { name: 'Team', ownerId: 'alice', members: all, memberIds: all.map(m => m.id), botIds: [BOT], createdAt: 1 });
+        });
+        const create = (uid: string, extra: Record<string, unknown> = {}, items = ['x', 'y']) => {
+            const db = as(uid);
+            const batch = writeBatch(db as any);
+            batch.set(doc(db, at), {
+                title: 'T', instructions: '', categories: ['a', 'b'], count: 2, raters: ['alice', 'bob'], raterNames: ['A', 'B'],
+                done: [], createdBy: uid, createdByName: 'X', createdAt: serverTimestamp(), ...extra
+            });
+            batch.set(doc(db, `${at}/content/items`), { items });
+            return batch.commit();
+        };
+        await assertFails(create('stranger'));
+        await assertFails(create('bob', { raters: ['bob', 'bob'] }));
+        await assertFails(create('bob', { raters: ['bob', 'stranger'] }));
+        await assertFails(create('bob', { done: ['alice'] }));
+        await assertFails(create('bob', {}, ['x']));
+        await assertSucceeds(create('bob'));
+        await assertFails(setDoc(doc(as('bob'), `${at}/content/items`), { items: ['z', 'z'] }));
+        await assertFails(updateDoc(doc(as('bob'), at), { categories: ['b', 'a'] }));
+
+        const labels = (uid: string, whose: string) => doc(as(uid), `${at}/labels/${whose}`);
+        const handIn = (uid: string, list: number[]) => {
+            const db = as(uid);
+            const batch = writeBatch(db as any);
+            batch.set(doc(db, `${at}/labels/${uid}`), { labels: list });
+            batch.update(doc(db, at), { done: arrayUnion(uid) });
+            return batch.commit();
+        };
+        await assertSucceeds(setDoc(labels('alice', 'alice'), { labels: [0, -1] }));
+        await assertSucceeds(getDoc(labels('alice', 'alice')));
+        for (const bad of [[0], [0, 2], [0, -2], [0, 'a']]) await assertFails(setDoc(labels('alice', 'alice'), { labels: bad }));
+        await assertFails(setDoc(labels('alice', 'bob'), { labels: [0, 0] }));
+        await assertFails(setDoc(labels('carol', 'carol'), { labels: [0, 0] }));
+        for (const uid of ['bob', 'carol']) await assertFails(getDoc(labels(uid, 'alice')));
+        await assertFails(handIn('alice', [0, -1]));
+        await assertFails(updateDoc(doc(as('alice'), at), { done: ['alice', 'bob'] }));
+        await assertSucceeds(handIn('alice', [0, 1]));
+
+        // One is done: still blind both ways, and the finished labels are frozen.
+        await assertFails(getDoc(labels('bob', 'alice')));
+        await assertFails(getDoc(labels('alice', 'bob')));
+        await assertFails(getDocs(collection(as('alice'), `${at}/labels`)));
+        await assertFails(setDoc(labels('alice', 'alice'), { labels: [1, 1] }));
+        await assertFails(updateDoc(doc(as('alice'), at), { done: [] }));
+        await assertFails(setDoc(labels('alice', 'final'), { labels: { 1: 0 } }));
+        await assertSucceeds(handIn('bob', [0, 0]));
+
+        await assertSucceeds(getDoc(labels('alice', 'bob')));
+        await assertSucceeds(getDocs(collection(as('carol'), `${at}/labels`)));
+        await assertFails(getDoc(labels('stranger', 'bob')));
+        await assertFails(setDoc(labels('bob', 'bob'), { labels: [0, 1] }));
+        await assertSucceeds(setDoc(labels('bob', 'final'), { labels: { 1: 0 } }, { merge: true }));
+        await assertFails(setDoc(labels('bob', 'final'), { labels: { 1: 5 } }, { merge: true }));
+        await assertFails(setDoc(labels('carol', 'final'), { labels: { 1: 1 } }, { merge: true }));
+
+        await assertFails(deleteDoc(labels('carol', 'bob')));
+        await assertFails(deleteDoc(doc(as('carol'), at)));
+        await assertSucceeds(eraseLabeling(as('alice') as any, 'b1', 's1', ['alice', 'bob']));
+    });
+
+    it('can be erased by the board owner while still blind', async () => {
+        const { assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+        const { eraseLabeling } = await import('../../services/boardCleanup');
+        await env.withSecurityRulesDisabled(async c => {
+            await setDoc(doc(c.firestore(), at), { raters: ['alice', 'bob'], done: [], createdBy: 'alice', categories: ['a', 'b'], count: 1 });
+            await setDoc(doc(c.firestore(), `${at}/labels/bob`), { labels: [0] });
+        });
+        await assertFails(eraseLabeling(as('bob') as any, 'b1', 's1', ['alice', 'bob']));
+        await assertSucceeds(eraseLabeling(as('alice') as any, 'b1', 's1', ['alice', 'bob']));
+        await env.withSecurityRulesDisabled(async c => expect((await getDocs(collection(c.firestore(), `${at}/labels`))).size).toBe(0));
+    });
+});
+
 describe('document analyses', () => {
     const as = (uid: string) => env.authenticatedContext(uid).firestore();
     const analysis = (createdBy: string, extra: Record<string, unknown> = {}) => ({

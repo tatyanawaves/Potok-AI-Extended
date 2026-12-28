@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { initializeApp, deleteApp } from 'firebase/app';
 import {
     connectFirestoreEmulator, deleteDoc, doc, getDoc, getFirestore, setDoc,
-    serverTimestamp, setLogLevel, updateDoc
+    serverTimestamp, setLogLevel, updateDoc, writeBatch
 } from 'firebase/firestore';
 
 const endpoint = process.env.FIRESTORE_EMULATOR_HOST || '';
@@ -123,6 +123,17 @@ try {
     await setDoc(decision, { entry: 'abcdefghij', version: 1, decision: 'd', reason: '', hypothesis: '', method: '', withdrawn: false, source: null, by: 'owner', byName: 'o', at: serverTimestamp() });
     const paper = pathInBoard('papers', 'one');
     await setDoc(paper, { title: 'p', authors: [], note: '', docId: '', readBy: [], addedBy: 'owner', addedByName: 'o', createdAt: 1 });
+    // Still blind: the owner cannot read the other person's labels, yet has to erase them.
+    const labelSet = pathInBoard('labelings', 'set');
+    const texts = pathInBoard('labelings', 'set', 'content', 'items');
+    const creation = writeBatch(owner);
+    creation.set(labelSet, { title: 't', instructions: '', categories: ['a', 'b'], count: 1, raters: ['owner', 'reader'], raterNames: ['o', 'r'],
+        done: [], createdBy: 'owner', createdByName: 'o', createdAt: serverTimestamp() });
+    creation.set(texts, { items: ['x'] });
+    await creation.commit();
+    const blind = pathInBoard('labelings', 'set', 'labels', 'reader');
+    await setDoc(doc(reader, blind.path), { labels: [1] });
+    await denied(getDoc(blind));
     const analysis = pathInBoard('analyses', 'file');
     await setDoc(analysis, { docId: 'file', title: 'file', summary: 's', findings: [], createdBy: 'owner' });
     const chunk = pathInBoard('kbChunks', 'chunk');
@@ -173,7 +184,7 @@ try {
     assert.equal(objects.size, 0);
     // After deletion normal readers lose access. Check physical absence with
     // the local emulator's administrative identity, on this fixture only.
-    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, decision, chunk, ...messages]) {
+    for (const ref of [doc(owner, board), other, otherSummary, otherNote, otherTask, sharedNote, knowledge, analysis, paper, decision, labelSet, texts, blind, chunk, ...messages]) {
         const result = await fetch(`http://${endpoint}/v1/projects/${projectId}/databases/(default)/documents/${ref.path}`,
             { headers: { Authorization: 'Bearer owner' } });
         assert.equal(result.status, 404, ref.path);

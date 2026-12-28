@@ -42,6 +42,7 @@ import MessageItem from './boards/MessageItem';
 import MembersPanel from './boards/MembersPanel';
 import PaperLibrary from './boards/PaperLibrary';
 import DecisionLog from './boards/DecisionLog';
+import BlindLabeling from './boards/BlindLabeling';
 import ToolApprovalDialog from './boards/ToolApprovalDialog';
 import ThreadPanel from './boards/ThreadPanel';
 import SchedulesPanel from './boards/SchedulesPanel';
@@ -114,6 +115,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     // The thread open in the side panel (its root message's id), and its reply box.
     const [showPapers, setShowPapers] = useState(false);
     /** The decision log, opened by its button or from a message. */
+    const [showLabeling, setShowLabeling] = useState(false);
     const [decisions, setDecisions] = useState<{ from?: BoardMessage } | null>(null);
     const [openThreadId, setOpenThreadId] = useState<string | null>(null);
     const [threadDraft, setThreadDraft] = useState('');
@@ -1257,6 +1259,14 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                         onClose={() => setDecisions(null)}
                                     />
                                 )}
+
+                                <button
+                                    onClick={() => setShowLabeling(true)}
+                                    className="px-3 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-wider border transition-all border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                                >
+                                    {({ en: 'Labelling', kk: 'Белгілеу' } as Record<string, string>)[settings.language || ''] || 'Разметка'}
+                                </button>
+                                {showLabeling && <BlindLabeling key={activeBoard.id} board={activeBoard} settings={settings} onClose={() => setShowLabeling(false)} />}
 
                                 <button
                                     onClick={() => togglePanel('members')}
