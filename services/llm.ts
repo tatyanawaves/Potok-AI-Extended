@@ -92,6 +92,11 @@ export interface CompletionRequest {
     /** A shorter wait for each model than ANSWER_TIMEOUT_MS, for a request someone is watching. */
     timeoutMs?: number;
     /**
+     * How long a streamed answer may take while it is really being written;
+     * ATTEMPT_LIMIT_MS when absent. A long script takes a free model minutes.
+     */
+    writingLimitMs?: number;
+    /**
      * How much a reasoning model may think before answering. 'low' for
      * routine steps: thinking tokens are counted and paid like any others,
      * and running a command it already planned needs little of it.
@@ -278,6 +283,8 @@ export const ANSWER_TIMEOUT_MS = 120_000;
  * alive without end.
  */
 export const ATTEMPT_LIMIT_MS = 150_000;
+/** Past the limit an answer goes on only while its own text, not keep-alives, came this recently. */
+const STILL_WRITING_MS = 30_000;
 
 const abortError = () => Object.assign(new Error('The request was aborted'), { name: 'AbortError' });
 
@@ -314,7 +321,9 @@ export const readStream = async (
     response: Response,
     onDelta: ((text: string) => void) | undefined,
     onChunk: () => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Called when something of the answer itself arrives, thinking included. */
+    onWriting?: () => void
 ): Promise<StreamResult> => {
     const reader = response.body!.getReader();
     signal?.addEventListener('abort', () => { reader.cancel().catch(() => { }); }, { once: true });
@@ -337,6 +346,7 @@ export const readStream = async (
         if (chunk.usage) usage = chunk.usage;
         const delta = chunk.choices?.[0]?.delta;
         if (!delta) return;
+        if (delta.content || delta.reasoning || delta.reasoning_content || delta.reasoning_details?.length || delta.tool_calls?.length) onWriting?.();
         if (typeof delta.content === 'string' && delta.content) {
             content += delta.content;
             onDelta?.(content);
@@ -436,13 +446,25 @@ export const complete = async (
     const onUserStop = () => attempt?.abort();
     request.signal?.addEventListener('abort', onUserStop);
 
+    let began = 0, wroteAt = 0;
     const patience = request.timeoutMs ?? (request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
     const send = () => {
         attempt = new AbortController();
         timedOut = false;
         arm(patience);
         clearTimeout(limit);
-        limit = setTimeout(() => { timedOut = true; attempt?.abort(); }, ATTEMPT_LIMIT_MS);
+        began = Date.now();
+        wroteAt = 0;
+        const checkLimit = () => {
+            const left = (request.writingLimitMs ?? ATTEMPT_LIMIT_MS) - (Date.now() - began);
+            if (left > 0 && Date.now() - wroteAt < STILL_WRITING_MS) {
+                limit = setTimeout(checkLimit, Math.min(left, STILL_WRITING_MS));
+                return;
+            }
+            timedOut = true;
+            attempt?.abort();
+        };
+        limit = setTimeout(checkLimit, ATTEMPT_LIMIT_MS);
         return fetch(`${baseUrl}/chat/completions`, {
             method: 'POST',
             headers,
@@ -458,7 +480,7 @@ export const complete = async (
             const data: any = await untilAborted(response.json(), signal);
             return { message: data.choices?.[0]?.message || null, data, error: data.error };
         }
-        return readStream(response, request.onDelta, () => arm(SILENCE_TIMEOUT_MS), signal);
+        return readStream(response, request.onDelta, () => arm(SILENCE_TIMEOUT_MS), signal, () => { wroteAt = Date.now(); });
     };
 
     const fallback = settings?.fallbackModel?.trim();
@@ -485,7 +507,7 @@ export const complete = async (
                 disarm();
                 if (timedOut && !request.signal?.aborted) {
                     // Silence is not worth waiting out twice: on to the next model.
-                    lastError = { status: 504, detail: say(settings?.language).model.silent(Math.round(patience / 1000)) };
+                    lastError = { status: 504, detail: say(settings?.language).model[wroteAt ? 'unfinished' : 'silent'](Math.round((Date.now() - began) / 1000)) };
                     break;
                 }
                 // A dropped connection is as passing as a 503, but used to fail

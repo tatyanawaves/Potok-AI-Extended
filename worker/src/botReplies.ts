@@ -33,8 +33,13 @@ import { seal } from './taskCrypto';
 
 type Json = (body: unknown, status: number) => Response;
 
-/** The longest one mention may take on the server, all bots and tool rounds included. */
-export const REPLY_DEADLINE_MS = 8 * 60_000;
+/**
+ * The longest one mention may take on the server, all bots and tool rounds
+ * included. Code for Kaggle is written, checked, corrected and then read by a
+ * person. The step in agentWorkflow.ts and the page (services/serverReplies.ts)
+ * wait a little longer.
+ */
+export const REPLY_DEADLINE_MS = 20 * 60_000;
 
 /** The Workflow binding, typed structurally so tests need no Cloudflare globals. */
 export interface ReplyWorkflowBinding {

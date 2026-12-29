@@ -57,10 +57,12 @@ export const SHORTENED_RESULT_CHARS = 700;
  */
 export const reasoningFor = (round: number): 'low' | 'minimal' => round === 0 ? 'low' : 'minimal';
 
-/** A review that takes longer is done without: the server gives a whole reply eight minutes. */
+/** A review that takes longer is done without: a whole reply on the server has a deadline. */
 const REVIEW_TIMEOUT_MS = 75_000;
 /** Code is not sent back later than this into a reply, so that the person still has time to answer. */
-const REWRITE_UNTIL_MS = 200_000;
+const REWRITE_UNTIL_MS = 450_000;
+/** A whole script is long, and free models write slowly. */
+const CODE_WRITING_MS = 330_000;
 
 /** Rounds of tool calls allowed before the bot must answer with prose. */
 export const MAX_TOOL_ROUNDS = 10;
@@ -502,6 +504,8 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         return lines.length ? lines.join('\n') : 'Nothing relevant in board memory or the knowledge base.';
     };
 
+    // Streamed even when nobody watches: only then can it be seen that the code is still being written.
+    const codeTime = mayRun ? { writingLimitMs: CODE_WRITING_MS, onDelta: onDelta ?? (() => { }) } : {};
     const began = Date.now();
     let timesSentBack = 0;
     let rewriting = false;
@@ -569,13 +573,13 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         }
         let completion: Completion;
         try {
-            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, reasoning: mayRun && (round === 0 || rewriting) ? 'medium' : reasoningFor(round) }, settings);
+            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, reasoning: rewriting ? 'low' : reasoningFor(round), ...codeTime }, settings);
         } catch (error) {
             // A model without vision: the same request, the pictures replaced by a note.
             if (!pictures.size || !refusedImages(error)) throw error;
             pictures.clear();
             messages.splice(0, messages.length, ...withoutPictures(messages));
-            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta }, settings);
+            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, ...codeTime }, settings);
         }
         usage = addUsage(usage, completion.usage);
 

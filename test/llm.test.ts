@@ -148,7 +148,40 @@ describe('complete: a stream that stalls', () => {
             const pending = complete({ ...request, onDelta: () => { } }, { ...settings, openRouterModel: 'paid/model' });
             const outcome = pending.then(() => 'answered', (e: Error) => e.message);
             await vi.advanceTimersByTimeAsync(46_000);
-            expect(await outcome).toMatch(/HTTP 504.*не ответила/);
+            expect(await outcome).toMatch(/HTTP 504.*не закончила его за 45 с/);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('lets a long answer finish while it is being written, but not without end', async () => {
+        vi.useFakeTimers();
+        try {
+            const writes = (seconds: number) => vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({
+                start(controller) {
+                    let t = 0;
+                    const next = () => {
+                        const done = (t += 10) > seconds;
+                        try {
+                            controller.enqueue(new TextEncoder().encode(done ? 'data: [DONE]\n\n' : 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"","arguments":"x"}}]}}]}\n\n'));
+                            if (done) controller.close();
+                        } catch { return; }
+                        if (!done) setTimeout(next, 10_000);
+                    };
+                    next();
+                }
+            }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })));
+            const ask = (writingLimitMs?: number) => complete({ ...request, onDelta: () => { }, writingLimitMs }, { ...settings, openRouterModel: 'paid/model' })
+                .then(r => r.toolCalls.length, (e: Error) => e.message);
+            writes(250);
+            const long = ask(330_000), usual = ask();
+            await vi.advanceTimersByTimeAsync(400_000);
+            expect(await long).toBe(1);
+            expect(await usual).toMatch(/не закончила его за 150 с/);
+            writes(2000);
+            const endless = ask(330_000);
+            await vi.advanceTimersByTimeAsync(400_000);
+            expect(await endless).toMatch(/не закончила его за 330 с/);
         } finally {
             vi.useRealTimers();
         }

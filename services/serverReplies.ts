@@ -36,7 +36,7 @@ export const replyOnServer = async (options: {
     }
     // A little longer than the server's own deadline (worker/src/botReplies.ts).
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), 10 * 60_000);
+    const timer = setTimeout(() => deadline.abort(), 22 * 60_000);
     const post = async (path: string, body: unknown) => fetch(`${WORKER}${path}`, {
         signal: deadline.signal,
         method: 'POST',
