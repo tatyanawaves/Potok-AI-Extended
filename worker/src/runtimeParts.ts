@@ -1,3 +1,4 @@
+import type { CodeCheck } from '../../services/kaggleCheck';
 import { tell } from './messages';
 /**
  * Pieces shared by everything that runs bots on this worker — server tasks
@@ -111,7 +112,7 @@ const MAX_ARGS = 200_000;
  * a no. Rules: only that person reads it and only they set its status.
  */
 export const approvalVia = (rest: FirestoreRest, boardId: string, uid: string, sleep = (ms: number) => new Promise(r => setTimeout(r, ms)), budget?: { left(): number }) =>
-    async (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign'): Promise<boolean> => {
+    async (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck): Promise<boolean> => {
         const shown = JSON.stringify(args);
         if (shown.length > MAX_ARGS) return false;
         const id = crypto.randomUUID();
@@ -120,6 +121,7 @@ export const approvalVia = (rest: FirestoreRest, boardId: string, uid: string, s
             requestedBy: uid, bot, tool,
             args: shown,
             ...(reason ? { reason } : {}),
+            ...(check ? { check: JSON.stringify(check) } : {}),
             status: 'pending',
             createdAt: Date.now()
         }, id);

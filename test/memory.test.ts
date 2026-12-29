@@ -19,6 +19,11 @@ describe('estimateTokens', () => {
 });
 
 describe('selectWindow', () => {
+    it('shows a long task whole without losing what came before it', () => {
+        const window = selectWindow([msg(1, 'раньше'), msg(2, 'y'.repeat(2000)), msg(3, `${'x'.repeat(3000)} конец`)]);
+        expect(window.map(m => m.content.length)).toEqual([6, MAX_MESSAGE_CHARS, 3006]);
+    });
+
     it('keeps only the last few messages', () => {
         const history = Array.from({ length: 20 }, (_, i) => msg(i));
         const window = selectWindow(history);
@@ -29,7 +34,7 @@ describe('selectWindow', () => {
     it('clips long messages and drops the oldest to fit the budget', () => {
         const history = Array.from({ length: 6 }, (_, i) => msg(i, 'x'.repeat(5000)));
         const window = selectWindow(history, 6, 500);
-        expect(window.every(m => m.content.length <= MAX_MESSAGE_CHARS)).toBe(true);
+        expect(window.slice(0, -1).every(m => m.content.length <= MAX_MESSAGE_CHARS)).toBe(true);
         expect(window.length).toBeLessThan(6);
         expect(window.at(-1)!.id).toBe('5');
     });

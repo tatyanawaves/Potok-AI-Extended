@@ -1,3 +1,4 @@
+import { KAGGLE_PEEK } from '../../services/kaggleCheck';
 import { tell } from './messages';
 /**
  * Runs on Kaggle, on each person's own account and weekly hours.
@@ -267,6 +268,53 @@ const BOT_LOG = 4500;
 const describe = (run: KaggleRun): string =>
     `${run.id} · "${run.title}" · ${run.state} · ${run.machine} · started ${new Date(run.startedAt).toISOString()} · ${run.url}`;
 
+/** Enough of a file for its ends; data beyond this is only begun. */
+const PEEK_BYTES = 3_000_000;
+const PEEK_TIMEOUT_MS = 12_000;
+
+/** An address on the open internet, not one inside a network; null otherwise. */
+export const openAddress = (text: string, base?: string): URL | null => {
+    let url: URL;
+    try { url = new URL(text, base); } catch { return null; }
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password
+        && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+$/.test(host) && !/\.(local|localhost|internal|intranet|lan|home|corp|test|onion|arpa)$/.test(host) ? url : null;
+};
+
+/** How a data file looks: its first and last lines, for code that has to read it. */
+export const peek = async (address: string): Promise<string> => {
+    let url = openAddress(address);
+    const signal = AbortSignal.timeout(PEEK_TIMEOUT_MS);
+    for (let hop = 0; hop < 4; hop++) {
+        if (!url) throw new Error('not a public https address');
+        const response = await fetch(url.toString(), { redirect: 'manual', signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; data preview)' } });
+        if (response.status >= 300 && response.status < 400) {
+            await response.body?.cancel();
+            url = openAddress(response.headers.get('Location') || '', url.toString());
+            continue;
+        }
+        if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error(`the site answered ${response.status}`); }
+        const chunks: Uint8Array[] = [];
+        let size = 0, whole = false;
+        const reader = response.body.getReader();
+        while (size < PEEK_BYTES) {
+            const { done, value } = await reader.read();
+            if (done) { whole = true; break; }
+            chunks.push(value);
+            size += value.length;
+        }
+        if (!whole) await reader.cancel().catch(() => { });
+        const text = await new Blob(chunks).text();
+        if (text.slice(0, 4000).includes('\0')) return `Not text (${response.headers.get('Content-Type') || 'unknown type'}).`;
+        if (/^\s*<(!doctype html|html)/i.test(text)) return 'A web page, not a data file.';
+        const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map(line => line.length > 240 ? `${line.slice(0, 239)}…` : line);
+        const count = whole ? `${lines.length} lines` : `more than ${lines.length} lines, only the beginning was read`;
+        if (lines.length <= 20) return `${count}, all of them:\n${lines.join('\n')}`;
+        return `${count}. The first 8:\n${lines.slice(0, 8).join('\n')}${whole ? `\n… The last 10:\n${lines.slice(-10).join('\n')}` : ''}`;
+    }
+    throw new Error('too many redirects');
+};
+
 /** What a bot may do on the account of the person it answers. */
 export const kaggleTools = (env: OAuthEnv, uid: string, board: string): ServerTool[] => {
     const connected = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -299,6 +347,12 @@ export const kaggleTools = (env: OAuthEnv, uid: string, board: string): ServerTo
                 if (!started) throw new Error(tell().kaggleBadRun);
                 return `Started: ${describe(started)}${started.missing ? `\nKaggle did not find these datasets: ${started.missing.join(', ')}` : ''}`;
             })
+        },
+        {
+            name: KAGGLE_PEEK,
+            description: 'The first and last lines of a data file at a public https address.',
+            inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+            run: a => peek(String(a.url || ''))
         },
         {
             name: 'kaggle_result',

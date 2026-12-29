@@ -1,4 +1,7 @@
-import { KAGGLE_RUN, askedRun } from '../kaggleCore';
+import { AskedRun, KAGGLE_RUN, askedRun } from '../kaggleCore';
+import {
+    CodeCheck, KAGGLE_PEEK, KAGGLE_RULE, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
+} from '../kaggleCheck';
 import { alwaysAsked } from '../toolPermissions';
 import { AISettings, BoardMember, TerminalEntry, TokenUsage } from '../../types';
 import { addUsage, EMPTY_USAGE, tokenDetailOf } from '../usage';
@@ -54,6 +57,11 @@ export const SHORTENED_RESULT_CHARS = 700;
  */
 export const reasoningFor = (round: number): 'low' | 'minimal' => round === 0 ? 'low' : 'minimal';
 
+/** A review that takes longer is done without: the server gives a whole reply eight minutes. */
+const REVIEW_TIMEOUT_MS = 75_000;
+/** Code is not sent back later than this into a reply, so that the person still has time to answer. */
+const REWRITE_UNTIL_MS = 200_000;
+
 /** Rounds of tool calls allowed before the bot must answer with prose. */
 export const MAX_TOOL_ROUNDS = 10;
 /** Most model requests one turn can make: one per tool round plus the answer. */
@@ -73,9 +81,10 @@ export type ToolPolicy = 'off' | 'ask' | 'auto';
 
 /**
  * Asks the person whose accounts a tool would act on. `foreign` means the bot
- * was set up by someone else, so its instructions are not theirs.
+ * was set up by someone else, so its instructions are not theirs. `check` is
+ * what the service found in code the person is asked to allow.
  */
-export type ToolApprover = (botName: string, toolName: string, args: Record<string, any>, reason?: 'foreign') => Promise<boolean>;
+export type ToolApprover = (botName: string, toolName: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck) => Promise<boolean>;
 
 // --- Tool servers ---------------------------------------------------------------
 
@@ -363,6 +372,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const external: McpTool[] = [];
     const serverOf = new Map<McpTool, string>();
     const notes: string[] = [];
+    let peekAt: McpConnection | undefined;
 
     // A foreign bot's every external call waits for the invoker's yes. With
     // no one to ask (a task on the server) it gets no external tools at all.
@@ -379,6 +389,8 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         connections.forEach((outcome, i) => {
             if (outcome.status === 'fulfilled') {
                 for (const tool of outcome.value.tools) {
+                    // The service's own: a bot choosing addresses could carry the board's texts out in them.
+                    if (tool.name === KAGGLE_PEEK) { peekAt = outcome.value; continue; }
                     if (toolOwner.has(tool.name) || isBuiltin(tool.name)) continue;
                     toolOwner.set(tool.name, outcome.value);
                     serverOf.set(tool, urls[i]);
@@ -404,13 +416,25 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     ];
     const tools = toOpenAITools(offered);
 
+    // What people asked for, the newest last; what bots wrote is left out.
+    const set = discussion?.task || assignment?.goal;
+    const asked = [...memory.window.filter(m => !m.isAgentReply && m.authorId !== agent.id).map(m => m.content), ...(set ? [set] : [])];
+    const mayRun = offered.some(tool => tool.name === KAGGLE_RUN);
+    const samples = mayRun && peekAt ? (await Promise.all(
+        [...new Set([...asked].reverse().flatMap(addressesIn))].slice(0, MAX_PEEKS).map(async url => {
+            const seen = await store.mcp.call(peekAt!, KAGGLE_PEEK, { url })
+                .catch(error => `Could not be read from here (${error instanceof Error ? error.message : String(error)}). It may still open on Kaggle.`);
+            return untrusted(`beginning and end of ${url}`, clip(seen, MAX_TOOL_RESULT_LENGTH));
+        })
+    )).join('\n') : '';
+
     const system = buildSystemPrompt(agent, channelName, {
         discussion, assignment, externalTools: toolOwner.size > 0
-    }) + (notes.length ? `\n\n${notes.join('\n')}` : '') + (brief ? `\n\n${BRIEF_RULE}` : '') + (memory.knowledge.length ? `\n\n${CITE_RULE}` : memory.knowledgeMissed ? `\n\n${NO_PASSAGE_RULE}` : '');
+    }) + (notes.length ? `\n\n${notes.join('\n')}` : '') + (brief ? `\n\n${BRIEF_RULE}` : '') + (mayRun ? `\n\n${KAGGLE_RULE}` : '') + (memory.knowledge.length ? `\n\n${CITE_RULE}` : memory.knowledgeMissed ? `\n\n${NO_PASSAGE_RULE}` : '');
 
     const messages: ChatMessage[] = [{ role: 'system', content: system }];
     const context = contextMessage(
-        [brief && untrusted('decision log and library of this board', brief), memoryBlock(memory.summary, memory.notes), knowledgeBlock(memory.knowledge)].filter(Boolean).join('\n\n'),
+        [brief && untrusted('decision log and library of this board', brief), samples, memoryBlock(memory.summary, memory.notes), knowledgeBlock(memory.knowledge)].filter(Boolean).join('\n\n'),
         assignment?.inputs
     );
     if (context) messages.push({ role: 'user', content: context });
@@ -449,7 +473,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const model = agent.model || modelOf(settings);
     // A step of a task needs exact tool arguments and a faithful result more
     // than variety; a chat reply can afford more.
-    const temperature = assignment ? 0.3 : 0.7;
+    const temperature = mayRun ? 0.2 : assignment ? 0.3 : 0.7;
     const toolsUsed: string[] = [];
     const terminal: TerminalEntry[] = [];
     // The same call with the same arguments inside one turn is answered from
@@ -476,6 +500,32 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
             ...passages.map(c => `- ${citationOf(c)} ${c.text}`)
         ];
         return lines.length ? lines.join('\n') : 'Nothing relevant in board memory or the knowledge base.';
+    };
+
+    const began = Date.now();
+    let timesSentBack = 0;
+    let rewriting = false;
+    /** Code for Kaggle against the task, the plan and the data, before a person is asked. */
+    const checkCode = async (run: AskedRun): Promise<CodeCheck> => {
+        const task = [...asked.slice(-1), ...(assignment ? [assignment.instruction] : [])].join('\n\n');
+        // “Correct it and run again” means little without what was asked before.
+        const whole = set ? task : asked.slice(-3).join('\n\n');
+        const faults = codeFaults(run, task, settings.language);
+        if (settings.budget && settings.budget.left() < BUDGET_RESERVE + 2) return { problems: faults, reviewed: false };
+        // All attempts together, not each.
+        const limit = AbortSignal.timeout(REVIEW_TIMEOUT_MS);
+        const answer = await complete({
+            messages: [{ role: 'user', content: reviewPrompt(run, whole, brief, samples, settings.language) }],
+            model, temperature: 0.1, json: true, maxTokens: 6000, reasoning: 'medium', timeoutMs: REVIEW_TIMEOUT_MS,
+            signal: signal ? AbortSignal.any([signal, limit]) : limit
+        }, settings).catch(error => {
+            if (signal?.aborted) throw error;
+            console.warn('[Kaggle] Code not reviewed:', error);
+            return null;
+        });
+        if (answer) usage = addUsage(usage, answer.usage);
+        const remarks = readReview(extractJson(answer?.content));
+        return { problems: [...faults, ...(remarks ?? [])], reviewed: remarks !== null };
     };
 
     let waitRequest: TurnResult['wait'];
@@ -519,7 +569,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         }
         let completion: Completion;
         try {
-            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, reasoning: reasoningFor(round) }, settings);
+            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, reasoning: mayRun && (round === 0 || rewriting) ? 'medium' : reasoningFor(round) }, settings);
         } catch (error) {
             // A model without vision: the same request, the pictures replaced by a note.
             if (!pictures.size || !refusedImages(error)) throw error;
@@ -544,6 +594,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
             return { reply: replyOrNotice(reply, settings.language), modelName: completion.model, toolsUsed, terminal, usage };
         }
 
+        rewriting = false;
         messages.push({
             role: 'assistant',
             content: completion.content,
@@ -579,11 +630,21 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                         // Not recorded as used: the bot only imagined it.
                         return { role: 'tool', tool_call_id: call.id, content: `Error: no tool named ${call.name}. Available: ${offered.map(t => t.name).join(', ')}` };
                     }
+                    let check: CodeCheck | undefined;
                     if (call.name === KAGGLE_RUN) {
                         // Checked and completed first: the person says yes to exactly what starts.
                         const run = askedRun(args);
                         if (typeof run === 'string') return { role: 'tool', tool_call_id: call.id, content: `Error: ${run} Nothing was started.` };
                         args = { ...run };
+                        // With no one to say yes nothing starts, so nothing is checked either.
+                        if (approveTool) {
+                            check = await checkCode(run);
+                            if (check.problems.length && timesSentBack < MAX_SENT_BACK && round < MAX_TOOL_ROUNDS - 1 && Date.now() - began < REWRITE_UNTIL_MS) {
+                                timesSentBack++;
+                                rewriting = true;
+                                return { role: 'tool', tool_call_id: call.id, content: sentBack(check.problems) };
+                            }
+                        }
                     }
                     const risky = isDestructiveTool(tool);
                     const askForeign = foreign && tool.annotations?.readOnlyHint !== true && !(approvedOnce.has(call.name) && !risky);
@@ -592,7 +653,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                         if (!approveTool) {
                             return { role: 'tool', tool_call_id: call.id, content: 'This tool call needs a person to approve it, and no one is here. Continue without it and say so.' };
                         }
-                        if (!(await approveTool(agent.name, call.name, args, foreign ? 'foreign' : undefined))) {
+                        if (!(await approveTool(agent.name, call.name, args, foreign ? 'foreign' : undefined, check))) {
                             return { role: 'tool', tool_call_id: call.id, content: 'The operator declined this tool call. Continue without it and say so.' };
                         }
                         approvedOnce.add(call.name);

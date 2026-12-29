@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { runBotDiscussion, type ToolApprover, type ToolPolicy } from '../services/boardAgent';
 import { sendMessage } from '../services/boards';
+import type { CodeCheck } from '../services/kaggleCheck';
 import { runOrchestration, type OrchestrationProgress } from '../services/orchestrator';
 import { cancelServerTask, serverTasksAvailable, startServerTask, subscribeToTasks, type ServerTask } from '../services/serverTasks';
 import type { AISettings, BoardMember } from '../types';
@@ -26,6 +27,7 @@ interface ToolRequest {
     args: Record<string, unknown>;
     /** The bot was set up by someone else; the dialog warns about it. */
     foreign: boolean;
+    check?: CodeCheck;
     boardId: string;
     resolve: (answer: boolean) => void;
 }
@@ -113,11 +115,11 @@ export function useBoardMeetings(uid: string | undefined, boardId: string | null
         const run = new AbortController();
         local.current = run;
         setLocalScope(scope);
-        const approveTool: ToolApprover = (bot, tool, args, reason) => new Promise(resolve => {
+        const approveTool: ToolApprover = (bot, tool, args, reason, check) => new Promise(resolve => {
             if (run.signal.aborted) { resolve(false); return; }
             const remembered = meeting.decide?.(bot, tool, reason);
             if (remembered !== undefined) { resolve(remembered); return; }
-            queue.current.push({ bot, tool, args, foreign: reason === 'foreign', boardId, resolve });
+            queue.current.push({ bot, tool, args, foreign: reason === 'foreign', check, boardId, resolve });
             setPendingTool(queue.current[0]);
         });
         try {

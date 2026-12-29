@@ -50,6 +50,7 @@ import BlindLabeling from './boards/BlindLabeling';
 import Calculations, { calculationsButton } from './boards/Calculations';
 import KaggleRuns, { kaggleButton } from './boards/KaggleRuns';
 import ToolApprovalDialog from './boards/ToolApprovalDialog';
+import type { CodeCheck } from '../services/kaggleCheck';
 import ThreadPanel from './boards/ThreadPanel';
 import SchedulesPanel from './boards/SchedulesPanel';
 import { mentionedPeople, notifyMentioned } from '../services/mentionNotifications';
@@ -235,7 +236,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     // A queue, not a single slot: steps of a meeting run in parallel, and two
     // bots may ask at the same moment — one request must not replace the other.
     const [toolQueue, setToolQueue] = useState<
-        Array<{ bot: string, tool: string, args: Record<string, any>, foreign: boolean, boardId: string, resolve: (ok: boolean) => void, serverId?: string }>
+        Array<{ bot: string, tool: string, args: Record<string, any>, foreign: boolean, check?: CodeCheck, boardId: string, resolve: (ok: boolean) => void, serverId?: string }>
     >([]);
     // A meeting running in this tab keeps its own queue, so stopping it can
     // answer everything it still waits for (hooks/useBoardMeetings).
@@ -253,11 +254,11 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
         return decision ? decision === 'allow' : undefined;
     };
 
-    const requestToolApproval = (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign') => {
+    const requestToolApproval = (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck) => {
         const boardId = boardIdNow.current || '';
         const remembered = rememberedAnswer(boardId, bot, tool, reason);
         if (remembered !== undefined) return Promise.resolve(remembered);
-        return new Promise<boolean>(resolve => setToolQueue(queue => [...queue, { bot, tool, args, foreign: reason === 'foreign', boardId, resolve }]));
+        return new Promise<boolean>(resolve => setToolQueue(queue => [...queue, { bot, tool, args, foreign: reason === 'foreign', check, boardId, resolve }]));
     };
 
     const deleteBoardMessage = async (msg: BoardMessage) => {
@@ -313,7 +314,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                     answerApproval(boardId, r.id, remembered === 'allow').catch(e => setError(String(e)));
                     return false;
                 }).map(r => ({
-                    bot: r.bot, tool: r.tool, args: r.args, foreign: r.foreign, serverId: r.id, boardId,
+                    bot: r.bot, tool: r.tool, args: r.args, foreign: r.foreign, check: r.check, serverId: r.id, boardId,
                     resolve: (ok: boolean) => { answerApproval(boardId, r.id, ok).catch(e => setError(String(e))); }
                 }));
                 return [...kept, ...added];

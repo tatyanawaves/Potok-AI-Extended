@@ -28,6 +28,15 @@ describe('tool requests from the server', () => {
         expect(docs.size).toBe(0);
     });
 
+    it('passes on what the check of the code found', async () => {
+        const { rest } = fakeRest('allowed');
+        let kept: any;
+        const create = rest.create;
+        rest.create = async (c: string, d: any, id: string) => { kept = d; return create(c, d, id); };
+        await approvalVia(rest, 'b', 'bob', async () => { })('H', 'kaggle_run', {}, undefined, { problems: ['x'], reviewed: true });
+        expect(JSON.parse(kept.check)).toEqual({ problems: ['x'], reviewed: true });
+    });
+
     it('passes long code whole, waits longer for it, and leaves requests for the reply', async () => {
         const pauses: number[] = [];
         let args = '', left = 40;

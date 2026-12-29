@@ -1,3 +1,4 @@
+import type { CodeCheck } from './kaggleCheck';
 import { readMcpTokens } from './mcpCredentials';
 import { collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -96,6 +97,7 @@ export interface ApprovalRequest {
     tool: string;
     args: Record<string, any>;
     foreign: boolean;
+    check?: CodeCheck;
 }
 
 /** Tool requests the server is waiting on this person to answer, on one board. */
@@ -108,7 +110,9 @@ export const subscribeToApprovals = (boardId: string, callback: (requests: Appro
             const data = d.data();
             let args: Record<string, any> = {};
             try { args = JSON.parse(String(data.args || '{}')); } catch { /* shown empty */ }
-            return { id: d.id, bot: String(data.bot || ''), tool: String(data.tool || ''), args, foreign: data.reason === 'foreign' };
+            let check: CodeCheck | undefined;
+            try { if (data.check) check = JSON.parse(String(data.check)); } catch { /* shown as not checked */ }
+            return { id: d.id, check, bot: String(data.bot || ''), tool: String(data.tool || ''), args, foreign: data.reason === 'foreign' };
         })),
         () => callback([])
     );

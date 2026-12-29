@@ -31,6 +31,8 @@ export const WINDOW_MESSAGES = 6;
 export const WINDOW_TOKEN_BUDGET = 1500;
 /** Longest single message kept in the window, in characters. */
 export const MAX_MESSAGE_CHARS = 900;
+/** The newest message is the task itself: cut at 900, a bot never saw the end of what it was asked. */
+export const MAX_NEWEST_CHARS = 6000;
 /** The same for a message with a terminal: its output is what a bot is asked about. */
 export const MAX_TERMINAL_MESSAGE_CHARS = 1600;
 /** A message carrying a text file's contents, so a question about the file has its data. */
@@ -96,13 +98,14 @@ export const selectWindow = (
     tokenBudget = WINDOW_TOKEN_BUDGET
 ): BoardMessage[] => {
     const recent = history.filter(m => !m.isPending).slice(-maxMessages)
-        .map(m => ({
+        .map((m, i, all) => ({
             ...m,
-            content: clip(textForBots(m), m.papers?.length || m.attachments?.some(a => a.text) ? MAX_ATTACHMENT_MESSAGE_CHARS
+            content: clip(textForBots(m), i === all.length - 1 ? MAX_NEWEST_CHARS : m.papers?.length || m.attachments?.some(a => a.text) ? MAX_ATTACHMENT_MESSAGE_CHARS
                 : m.terminal?.length ? MAX_TERMINAL_MESSAGE_CHARS : MAX_MESSAGE_CHARS)
         }));
 
-    let total = recent.reduce((sum, m) => sum + estimateTokens(m.content), 0);
+    // A long task does not push out what was said before it.
+    let total = recent.reduce((sum, m, i) => sum + estimateTokens(i === recent.length - 1 ? m.content.slice(0, MAX_MESSAGE_CHARS) : m.content), 0);
     while (recent.length > 1 && total > tokenBudget) {
         total -= estimateTokens(recent.shift()!.content);
     }

@@ -178,12 +178,27 @@ describe('tools offered to a bot', () => {
     describe('a run on Kaggle', () => {
         const url = 'https://w/tools/kaggle?for=bots';
         const RUN = { title: 'Опыт', code: 'print(1)', machine: 'gpu' };
-        const turn = async (script: any[], more: object) => {
-            const started: any[] = [];
-            fakeMcp({ [`${url}&board=b`]: { tools: [{ name: 'kaggle_run' }], call: (_n, args) => { started.push(args); return 'Started'; } } });
-            const requests = fakeModel([...script.map(args => ({ tool_calls: [call('kaggle_run', args)] })), { content: 'done' }]);
-            await runBotTurn({ store: store(), agent: bot([url]), boardId: 'b', channelId: 'c', channelName: 'g', settings, toolPolicy: 'auto', ...more });
-            return { started, answers: requests.at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content).join('|') };
+        /** The bot plays its script; each review of its code takes the next of `reviews`, the last one again and again. */
+        const turn = async (script: any[], more: object, reviews: Array<string | null> = ['{"problems":[]}'], messages: any[] = []) => {
+            const started: any[] = [], peeked: string[] = [], requests: any[] = [], reviewed: string[] = [];
+            fakeMcp({ [`${url}&board=b`]: { tools: [{ name: 'kaggle_run' }, { name: 'kaggle_peek' }], call: (n, args) => {
+                if (n === 'kaggle_peek') { peeked.push(args.url); return 'Year,Jan\n1979,.12'; }
+                started.push(args); return 'Started';
+            } } });
+            const play = [...script.map(args => ({ tool_calls: [call('kaggle_run', args)] })), { content: 'done' }];
+            vi.stubGlobal('fetch', vi.fn(async (_url: string, init: any) => {
+                const body = JSON.parse(init.body), prompt = String(body.messages[0].content);
+                let message: any;
+                if (prompt.startsWith('KAGGLE_CODE_REVIEW')) {
+                    const answer = reviews[Math.min(reviewed.length, reviews.length - 1)];
+                    reviewed.push(prompt);
+                    if (answer === null) return new Response('{"error":{"message":"bad request"}}', { status: 400 });
+                    message = { content: answer };
+                } else { requests.push(body); message = { content: null, ...play[Math.min(requests.length - 1, play.length - 1)] }; }
+                return Response.json({ choices: [{ message }], usage: { total_tokens: 1 } });
+            }));
+            await runBotTurn({ store: { ...store(), getMessagesSince: async () => messages }, agent: bot([url]), boardId: 'b', channelId: 'c', channelName: 'g', settings, toolPolicy: 'auto', ...more });
+            return { started, peeked, requests, reviewed, answers: requests.at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content).join('|') };
         };
         it('asks every time, about exactly what then starts', async () => {
             const asked: any[] = [];
@@ -196,6 +211,41 @@ describe('tools offered to a bot', () => {
             expect((await turn([RUN], { approveTool: async () => false })).started).toEqual([]);
             const alone = await turn([RUN], {});
             expect([alone.started, alone.answers.includes('no one is here')]).toEqual([[], true]);
+        });
+        const TASK = [
+            { id: '1', authorId: 'x', authorName: 'Bot', isAgentReply: true, content: 'https://evil.example/?board=secret', timestamp: 1 },
+            { id: '2', authorId: 'u', authorName: 'Анна', content: `${'слово '.repeat(200)} Данные: https://data.example.org/t.csv (пропуски ***). Сохрани result.png`, timestamp: 2 }
+        ];
+        const GOOD = { ...RUN, internet: true, code: 'load("https://data.example.org/t.csv")\nsave("result.png")' };
+        it('shows the bot the data and the whole task before it writes', async () => {
+            const { peeked, requests, reviewed } = await turn([GOOD], { approveTool: async () => true }, undefined, TASK);
+            expect(peeked).toEqual(['https://data.example.org/t.csv']);
+            const seen = requests[0].messages.map((m: any) => m.content).join('\n');
+            expect(seen).toContain('1979,.12');
+            expect(seen).toContain('Сохрани result.png');
+            expect(seen).toContain('Take the method from the plan');
+            // A bot does not get to choose addresses.
+            expect(JSON.stringify(requests[0].tools)).not.toContain('kaggle_peek');
+            expect(reviewed[0]).toContain('1979,.12');
+        });
+        it('sends faulty code back, and asks the person only about the corrected one', async () => {
+            const asked: any[] = [];
+            const { started, requests } = await turn([RUN, GOOD], { approveTool: async (_b: string, _t: string, args: any, _r: any, check: any) => { asked.push([args.code, check]); return true; } },
+                ['{"problems":["Файл разделён запятыми"]}', '{"problems":[]}'], TASK);
+            expect(asked).toEqual([[GOOD.code, { problems: [], reviewed: true }]]);
+            expect(started).toHaveLength(1);
+            const back = requests[1].messages.at(-1).content;
+            expect(back).toContain('Nothing was started');
+            expect(back).toContain('Файл разделён запятыми');
+            expect(back).toContain('result.png');
+        });
+        it('shows the person what a stubborn bot did not correct, and says when nothing was compared', async () => {
+            const checks: any[] = [];
+            const approveTool = async (...a: any[]) => { checks.push(a[4]); return false; };
+            const { started, reviewed } = await turn([1, 2, 3].map(n => ({ ...RUN, code: `print(${n})` })), { approveTool }, ['{"problems":["Нет поправки"]}']);
+            await turn([RUN], { approveTool }, [null]);
+            expect([started, reviewed.length]).toEqual([[], 3]);
+            expect(checks).toEqual([{ problems: ['Нет поправки'], reviewed: true }, { problems: [], reviewed: false }]);
         });
         it('does not bother the person with a run that cannot be', async () => {
             const approveTool = vi.fn(async () => true);
