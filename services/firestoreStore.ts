@@ -117,9 +117,11 @@ export const firestoreStore = (): AgentStore => ({
         return chunks;
     },
 
-    async loadResearch(boardId) {
+    async loadResearch(boardId, latest) {
+        const papersRef = collection(db, 'boards', boardId, 'papers'), decisionsRef = collection(db, 'boards', boardId, 'decisions');
         const [papers, decisions] = await Promise.all([
-            getDocs(query(collection(db, 'boards', boardId, 'papers'), limit(600))), getDocs(collection(db, 'boards', boardId, 'decisions'))
+            getDocs(latest ? query(papersRef, orderBy('createdAt', 'desc'), limit(latest.papers)) : query(papersRef, limit(600))),
+            getDocs(latest ? query(decisionsRef, orderBy('at', 'desc'), limit(latest.decisions)) : decisionsRef)
         ]);
         return {
             papers: papers.docs.map(d => ({ ...d.data(), id: d.id }) as Paper),

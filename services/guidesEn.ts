@@ -158,7 +158,7 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
         ],
         notes: [
             'The service does not download full texts: upload the PDF to the knowledge base separately.',
-            'The board’s bots can search papers and notes. What they find goes to the AI provider whose key the bot uses.',
+            'The board’s bots get the latest papers with abstracts and the decision log with every request, and search for the rest. All of it goes to the AI provider whose key the bot uses.',
             'A board holds up to 500 papers.'
         ]
     },

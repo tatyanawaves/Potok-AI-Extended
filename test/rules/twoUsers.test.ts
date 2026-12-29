@@ -294,6 +294,8 @@ describe('library and decisions for bots', () => {
         const found = await storeFor('bob').loadResearch!('b1');
         expect(found.papers).toMatchObject([{ id: 'p', title: 'Sleep' }]);
         expect(found.decisions).toMatchObject([{ decision: 'd', at: 1e12 }]);
+        const latest = await storeFor('bob').loadResearch!('b1', { papers: 1, decisions: 1 });
+        expect([latest.papers.length, latest.decisions[0]?.decision]).toEqual([1, 'd']);
         await expect(storeFor('mallory').loadResearch!('b1')).rejects.toThrow();
     });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseLibrary, parseRis, skippedIn } from '../services/papersCore';
-import { searchResearch } from '../services/researchCore';
+import { researchBrief, searchResearch } from '../services/researchCore';
 
 describe('what bots find in the library and decisions', () => {
     const papers = [
@@ -15,8 +15,29 @@ describe('what bots find in the library and decisions', () => {
         expect(decided).toContain('(WITHDRAWN), version 2');
         expect(decided).toContain('reason: мало данных');
         expect(decided).not.toContain('старый');
-        expect(searchResearch('', all).split('\n')[0]).toContain('Память');
-        expect(searchResearch('quantum', all)).toBe('Nothing matches in the library (papers: 2) or the decision log (entries: 1).');
+        // Decisions first, then the latest paper.
+        expect(searchResearch('', all).split('- Paper: ')[1]).toContain('Память');
+        // Words in another language than the papers find nothing: the latest is shown.
+        const missed = searchResearch('quantum', all);
+        expect(missed).toContain('Nothing matches in the library (papers: 2) or the decision log (entries: 1). The latest there:\n- Decision');
+        expect(missed).toContain('Sleep and memory');
+        expect(searchResearch('quantum', { papers: [], decisions: [] })).toBe('Nothing matches in the library (papers: 0) or the decision log (entries: 0).');
+    });
+    it('briefs a bot on the plan and every title, without withdrawn entries', () => {
+        const plan = { ...version(1, 'Проверяем одну гипотезу'), method: 'Блочный бутстрап, порог 0,05' };
+        const brief = researchBrief({ papers, decisions: [plan] });
+        expect(brief).toContain('method: Блочный бутстрап, порог 0,05');
+        expect(brief).toContain('Sleep and memory');
+        expect(brief).toContain('no abstract on the board');
+        expect(brief.indexOf('DECISION LOG')).toBeLessThan(brief.indexOf('LIBRARY'));
+        expect(researchBrief({ papers: [], decisions: [version(1, 'x', true)] })).toBe('');
+        const many = Array.from({ length: 50 }, (_, i) => ({ title: `T${i}.`, authors: [], note: '', abstract: 'a'.repeat(2000), createdAt: i })) as any;
+        const long = researchBrief({ papers: many, decisions: Array.from({ length: 9 }, (_, i) => ({ ...version(1, 'd'.repeat(3000)), entry: `e${i}` })) });
+        expect(long).toContain('T49.');
+        expect(long).toContain('T20.');
+        expect(long).not.toContain('T19.');
+        expect(long).toContain('not all of it');
+        expect(long.length).toBeLessThan(12000);
     });
 });
 

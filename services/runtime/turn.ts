@@ -15,7 +15,7 @@ import { terminalEntryOf, capEntries } from '../terminal';
 import { textToolCalls } from '../textToolCalls';
 import { orchestratorLabels } from '../orchestratorCore';
 import { plainReply } from '../replyText';
-import { searchResearch } from '../researchCore';
+import { searchResearch, loadBrief, BRIEF_RULE } from '../researchCore';
 import { say } from '../uiMessages';
 
 /** Every tool name: for markup left in a final reply, whatever tool it names. */
@@ -263,6 +263,7 @@ A request with several steps must be finished, all of them: you have ${MAX_TOOL_
 Overall goal: ${assignment.goal}
 YOUR ASSIGNMENT: ${assignment.instruction}${inputs}
 Do your assignment only. Use tools where they give real data.
+Write in the language of the overall goal, whatever language your sources are in.
 End with the concrete result of your step.`);
     } else if (discussion) {
         const others = discussion.participants.filter(name => name !== agent.name);
@@ -351,7 +352,9 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     } = options;
 
     const focus = assignment?.instruction || discussion?.task || '';
-    const memory = await loadTurnMemory(store, settings, boardId, channelId, focus);
+    const [memory, brief] = await Promise.all([
+        loadTurnMemory(store, settings, boardId, channelId, focus), loadBrief(store, boardId)
+    ]);
 
     // Connect every server; a dead one must not silence the bot. Servers are
     // reached in parallel: one slow handshake used to delay the whole turn.
@@ -403,11 +406,11 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
 
     const system = buildSystemPrompt(agent, channelName, {
         discussion, assignment, externalTools: toolOwner.size > 0
-    }) + (notes.length ? `\n\n${notes.join('\n')}` : '') + (memory.knowledge.length ? `\n\n${CITE_RULE}` : memory.knowledgeMissed ? `\n\n${NO_PASSAGE_RULE}` : '');
+    }) + (notes.length ? `\n\n${notes.join('\n')}` : '') + (brief ? `\n\n${BRIEF_RULE}` : '') + (memory.knowledge.length ? `\n\n${CITE_RULE}` : memory.knowledgeMissed ? `\n\n${NO_PASSAGE_RULE}` : '');
 
     const messages: ChatMessage[] = [{ role: 'system', content: system }];
     const context = contextMessage(
-        [memoryBlock(memory.summary, memory.notes), knowledgeBlock(memory.knowledge)].filter(Boolean).join('\n\n'),
+        [brief && untrusted('decision log and library of this board', brief), memoryBlock(memory.summary, memory.notes), knowledgeBlock(memory.knowledge)].filter(Boolean).join('\n\n'),
         assignment?.inputs
     );
     if (context) messages.push({ role: 'user', content: context });
@@ -420,11 +423,13 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         }));
     }
     // A message in this bot's name is its own past reply only if the server
-    // signed it; anyone on the board could have written an unsigned one.
+    // signed it; anyone on the board could have written an unsigned one. What
+    // the runner's own account posted needs no signature: replies made in their
+    // tab (a meeting, a Kaggle run) were shown to the bot as forgeries.
     const forged = new Set<unknown>();
     if (store.isAuthentic) {
         await Promise.all(memory.window
-            .filter(m => m.authorId === agent.id && m.postedBy)
+            .filter(m => m.authorId === agent.id && m.postedBy && m.postedBy !== store.scope)
             .map(async m => { if (!(await store.isAuthentic!(m).catch(() => false))) forged.add(m); }));
     }
     for (const msg of memory.window) {
@@ -780,7 +785,9 @@ Respond ONLY in JSON: {"name": "...", "systemPrompt": "...", "toolHint": "..."}`
         }],
         temperature: 0.5,
         json: true,
-        model: settings.memoryModel || undefined
+        model: settings.memoryModel || undefined,
+        // Someone is watching this one: a silent model hands over sooner.
+        timeoutMs: 45_000
     }, settings);
 
     const data = extractJson<Partial<BotDesign>>(result.content);

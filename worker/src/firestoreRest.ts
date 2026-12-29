@@ -310,9 +310,13 @@ export const restAgentStore = (
             return chunks;
         },
 
-        async loadResearch(boardId) {
-            const [papers, decisions] = await Promise.all(['papers', 'decisions'].map(collectionId =>
-                rest.query(`boards/${boardId}`, { from: [{ collectionId }], limit: 1000 })));
+        async loadResearch(boardId, latest) {
+            const [papers, decisions] = await Promise.all(([['papers', 'createdAt'], ['decisions', 'at']] as const).map(([collectionId, fieldPath]) =>
+                rest.query(`boards/${boardId}`, {
+                    from: [{ collectionId }],
+                    ...(latest ? { orderBy: [{ field: { fieldPath }, direction: 'DESCENDING' }] } : {}),
+                    limit: latest ? latest[collectionId] : 1000
+                })));
             return {
                 papers: papers.map(r => ({ ...r.data, id: r.id }) as Paper),
                 decisions: decisions.map(r => ({ ...r.data, at: new Date(r.data.at as any).getTime() }) as DecisionVersion)

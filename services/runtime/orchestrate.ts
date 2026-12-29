@@ -9,6 +9,7 @@ import {
 import { AgentStore } from './store';
 import { runAndPostTurn, probeToolServer, toolServersOf, ToolPolicy, ToolApprover } from './turn';
 import { fileNote } from './memory';
+import { loadBrief } from '../researchCore';
 
 /**
  * An orchestrated task, as a sequence of resumable pieces:
@@ -87,9 +88,9 @@ const buildRoster = (ctx: TaskContext): Promise<RosterEntry[]> =>
     }));
 
 export const startRun = async (ctx: TaskContext): Promise<RunState> => {
-    const roster = await buildRoster(ctx);
+    const [roster, brief] = await Promise.all([buildRoster(ctx), loadBrief(ctx.store, ctx.boardId)]);
     const planned = await complete({
-        messages: [{ role: 'user', content: planPrompt(ctx.task, roster, stepLimit(ctx)) }],
+        messages: [{ role: 'user', content: planPrompt(ctx.task, roster, stepLimit(ctx), brief) }],
         temperature: 0.3, json: true, model: bookkeeping(ctx.settings)
     }, ctx.settings);
     const plan = parsePlan(planned.content, ctx.task, roster, stepLimit(ctx));
@@ -223,8 +224,9 @@ export const finishRun = async (ctx: TaskContext, state: RunState): Promise<Fina
     const labels = orchestratorLabels(ctx.settings.language);
     await post(ctx, renderReport(report, ctx.settings.language) + (state.stopped ? `\n${labels.stopped}` : ''));
 
-    // The outcome is worth knowing later, in this channel or another one.
-    await fileNote(ctx.store, ctx.settings, ctx.boardId, {
+    // The outcome is worth knowing later, in this channel or another one. A
+    // failure is not: "the plan was not found" came back as a fact in later runs.
+    if (report.progress >= 50) await fileNote(ctx.store, ctx.settings, ctx.boardId, {
         text: labels.note(ctx.task.slice(0, 120), report.answer.slice(0, 300), report.progress),
         author: 'orchestrator',
         channelId: ctx.channelId

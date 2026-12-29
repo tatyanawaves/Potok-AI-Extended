@@ -88,6 +88,8 @@ export interface CompletionRequest {
      * reply can be read while the model is still writing it.
      */
     onDelta?: (textSoFar: string) => void;
+    /** A shorter wait for each model than ANSWER_TIMEOUT_MS, for a request someone is watching. */
+    timeoutMs?: number;
     /**
      * How much a reasoning model may think before answering. 'low' for
      * routine steps: thinking tokens are counted and paid like any others,
@@ -433,10 +435,11 @@ export const complete = async (
     const onUserStop = () => attempt?.abort();
     request.signal?.addEventListener('abort', onUserStop);
 
+    const patience = request.timeoutMs ?? (request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
     const send = () => {
         attempt = new AbortController();
         timedOut = false;
-        arm(request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
+        arm(patience);
         clearTimeout(limit);
         limit = setTimeout(() => { timedOut = true; attempt?.abort(); }, ATTEMPT_LIMIT_MS);
         return fetch(`${baseUrl}/chat/completions`, {
@@ -481,7 +484,7 @@ export const complete = async (
                 disarm();
                 if (timedOut && !request.signal?.aborted) {
                     // Silence is not worth waiting out twice: on to the next model.
-                    lastError = { status: 504, detail: say(settings?.language).model.silent(Math.round((request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS) / 1000)) };
+                    lastError = { status: 504, detail: say(settings?.language).model.silent(Math.round(patience / 1000)) };
                     break;
                 }
                 // A dropped connection is as passing as a 503, but used to fail
