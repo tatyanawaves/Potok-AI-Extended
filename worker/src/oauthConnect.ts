@@ -44,11 +44,13 @@ interface Tokens {
     access_token: string;
     refresh_token?: string;
     expires_at?: number;
+    /** Whose account it is, when the provider says so (Kaggle does). */
+    username?: string;
 }
 
 type Json = (body: unknown, status: number) => Response;
 
-const secretOf = (env: OAuthEnv) => env.TASK_SEALING_SECRET || env.PIPEDREAM_CLIENT_SECRET || '';
+export const secretOf = (env: OAuthEnv) => env.TASK_SEALING_SECRET || env.PIPEDREAM_CLIENT_SECRET || '';
 
 const hash = async (text: string): Promise<string> => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -76,7 +78,8 @@ const discover = async (server: string): Promise<ServerAuth> => {
         const r = await fetch(candidate);
         if (r.ok) { resourceMeta = await r.json(); break; }
     }
-    const issuer: string = resourceMeta?.authorization_servers?.[0] || url.origin;
+    // Kaggle names itself with a slash at the end, and answers 404 to two in a row.
+    const issuer = String(resourceMeta?.authorization_servers?.[0] || url.origin).replace(/\/+$/, '');
 
     let meta: any = null;
     for (const candidate of [`${issuer}/.well-known/oauth-authorization-server`, `${issuer}/.well-known/openid-configuration`]) {
@@ -173,7 +176,8 @@ const exchange = async (tokenEndpoint: string, params: Record<string, string>): 
     return {
         access_token: data.access_token,
         refresh_token: data.refresh_token || params.refresh_token,
-        expires_at: data.expires_in ? Date.now() + Number(data.expires_in) * 1000 : undefined
+        expires_at: data.expires_in ? Date.now() + Number(data.expires_in) * 1000 : undefined,
+        ...(typeof data.username === 'string' && data.username ? { username: data.username } : {})
     };
 };
 
@@ -213,7 +217,7 @@ const finishSignIn = async (env: OAuthEnv, pending: any, code: string): Promise<
 };
 
 /** The user's token for a server, refreshed when it is about to expire. */
-const accessToken = async (env: OAuthEnv, uid: string, server: string): Promise<string | null> => {
+export const accessToken = async (env: OAuthEnv, uid: string, server: string): Promise<string | null> => {
     const kv = env.CONNECTOR_TOKENS!;
     const key = await tokenKey(uid, server);
     const sealed = await kv.get(key);
@@ -232,6 +236,16 @@ const accessToken = async (env: OAuthEnv, uid: string, server: string): Promise<
     return fresh.access_token;
 };
 
+/** The account name the provider gave at sign-in, if it gave one. */
+export const signedInAs = async (env: OAuthEnv, uid: string, server: string): Promise<string | undefined> => {
+    const sealed = await env.CONNECTOR_TOKENS?.get(await tokenKey(uid, server));
+    return sealed ? (await open<Tokens>(sealed, secretOf(env))).username : undefined;
+};
+
+export const disconnectServer = async (env: OAuthEnv, uid: string, server: string): Promise<void> => {
+    await env.CONNECTOR_TOKENS?.delete(await tokenKey(uid, server));
+};
+
 export const handleOAuthStatus = async (request: Request, env: OAuthEnv, uid: string, json: Json): Promise<Response> => {
     const body: any = await request.json().catch(() => ({}));
     const server = checkServerUrl(body.server);
@@ -242,7 +256,7 @@ export const handleOAuthStatus = async (request: Request, env: OAuthEnv, uid: st
 export const handleOAuthDisconnect = async (request: Request, env: OAuthEnv, uid: string, json: Json): Promise<Response> => {
     const body: any = await request.json().catch(() => ({}));
     const server = checkServerUrl(body.server);
-    await env.CONNECTOR_TOKENS?.delete(await tokenKey(uid, server));
+    await disconnectServer(env, uid, server);
     return json({ ok: true }, 200);
 };
 

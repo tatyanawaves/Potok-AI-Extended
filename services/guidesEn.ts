@@ -356,6 +356,29 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
         ],
         notes: ['Needs an E2B or Daytona key (⚙ Settings → “Code sandboxes”). Commands run in the cloud on your key, not on anyone’s computer.']
     },
+    'kaggle': {
+        title: 'Kaggle runs',
+        summary: 'Python code runs on Kaggle under your own account, on a processor, a graphics card or a TPU, using your free hours.',
+        steps: [
+            'On a board press “Kaggle” → “Connect Kaggle” and sign in on Kaggle’s site with your own account. Each member connects their own.',
+            'At the top you see how many GPU and TPU hours are left this week.',
+            '“New run”: paste the code or open a .py or .ipynb file, choose what to run it on and the time after which it stops by itself.',
+            'Files you will need later should be saved from the code into /kaggle/working.',
+            'You can close the window. When you come back you will see the state, the log and the files.',
+            '“Send to the channel” shows the members the code, the log and the files you ticked.'
+        ],
+        links: [
+            { label: 'Kaggle: sign up', url: 'https://www.kaggle.com/account/login' },
+            { label: 'Kaggle terms', url: 'https://www.kaggle.com/terms' }
+        ],
+        notes: [
+            'Kaggle’s terms allow only personal, non-commercial use.',
+            'The code goes to Kaggle and is kept there as a private notebook. Do not send confidential data.',
+            'Kaggle offers only full access to an account. The service uses it solely for runs from this window. You can disconnect in the same window.',
+            'Kaggle may ask you to confirm a phone number for a graphics card or internet access. One run lasts up to 12 hours, 9 on a TPU.',
+            'To stop a run early, use its Kaggle page. There is no notification when it is ready.'
+        ]
+    },
     'computer': {
         title: 'Board computer',
         summary: 'The board’s persistent machine (Daytona): files stay between conversations.',

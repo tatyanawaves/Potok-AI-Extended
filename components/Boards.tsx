@@ -48,6 +48,7 @@ import type { KnowledgeDoc } from '../services/knowledgeCore';
 import DecisionLog from './boards/DecisionLog';
 import BlindLabeling from './boards/BlindLabeling';
 import Calculations, { calculationsButton } from './boards/Calculations';
+import KaggleRuns, { kaggleButton } from './boards/KaggleRuns';
 import ToolApprovalDialog from './boards/ToolApprovalDialog';
 import ThreadPanel from './boards/ThreadPanel';
 import SchedulesPanel from './boards/SchedulesPanel';
@@ -124,6 +125,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     /** The decision log, opened by its button or from a message. */
     const [showLabeling, setShowLabeling] = useState(false);
     const [showCalculations, setShowCalculations] = useState(false);
+    const [showKaggle, setShowKaggle] = useState(false);
     const [decisions, setDecisions] = useState<{ from?: BoardMessage } | null>(null);
     const [openThreadId, setOpenThreadId] = useState<string | null>(null);
     const [threadDraft, setThreadDraft] = useState('');
@@ -1296,6 +1298,14 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     {calculationsButton(settings.language)}
                                 </button>
                                 {showCalculations && <Calculations key={activeBoard.id} board={activeBoard} settings={settings} onClose={() => setShowCalculations(false)} />}
+
+                                {attachmentsAvailable() && <button
+                                    onClick={() => setShowKaggle(true)}
+                                    className="px-3 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-wider border transition-all border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                                >
+                                    {kaggleButton(settings.language)}
+                                </button>}
+                                {showKaggle && <KaggleRuns key={activeBoard.id} board={activeBoard} settings={settings} channel={{ id: activeChannelId || '', name: activeChannel?.name || '' }} onClose={() => setShowKaggle(false)} />}
 
                                 <button
                                     onClick={() => togglePanel('members')}

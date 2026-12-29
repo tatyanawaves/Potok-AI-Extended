@@ -21,6 +21,7 @@ import { inLanguage, tell } from './messages';
  *   POST /tasks/cancel      → ask a running one to stop
  *   POST /tools/browser     → cloud browser for bots, as MCP (./cloudBrowser)
  *   POST /oauth/*, /connect/mcp → OAuth MCP servers such as Higgsfield (./oauthConnect)
+ *   POST /kaggle → runs on each user's own Kaggle account (./kaggle)
  *   POST /keys/*, /tools/sandbox, /machine → E2B / Daytona sandboxes on each user's key (./sandbox)
  *   POST /tools/cloudrun    → Google Cloud Run deployments in the user's project (./cloudRun)
  *   GET  /health
@@ -42,6 +43,7 @@ import { FirestoreRest, hasPro } from './firestoreRest';
 import { handleTaskStart, handleTaskCancel, type TaskEnv } from './agentTasks';
 import { handleMcpRequest } from './mcpServer';
 import { browserTools } from './cloudBrowser';
+import { handleKaggle } from './kaggle';
 import { sandboxTools, isProvider, handleKeySet, handleKeyStatus, handleKeyDelete, userGcp, handleMachine, BOARD_ID, type AttachmentSource } from './sandbox';
 import { cloudRunTools } from './cloudRun';
 import {
@@ -809,6 +811,7 @@ const handle = async (request: Request, env: Env): Promise<Response> => {
         if (url.pathname === '/oauth/status') return await handleOAuthStatus(request, env, uid, reply);
         if (url.pathname === '/oauth/disconnect') return await handleOAuthDisconnect(request, env, uid, reply);
         if (url.pathname === '/connect/mcp') return await handleConnectedMcp(request, env, uid, cors);
+        if (url.pathname === '/kaggle') return await handleKaggle(request, env, uid, reply, cors);
         if (url.pathname === '/keys/set') return await handleKeySet(request, env, uid, reply);
         if (url.pathname === '/keys/status') return await handleKeyStatus(request, env, uid, reply);
         if (url.pathname === '/keys/delete') return await handleKeyDelete(request, env, uid, reply);

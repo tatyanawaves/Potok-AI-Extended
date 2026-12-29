@@ -1,0 +1,282 @@
+import { tell } from './messages';
+/**
+ * Runs on Kaggle, on each person's own account and weekly hours.
+ *
+ *   POST /kaggle { action, … }
+ *     status                      signed in or not, whose account, hours left
+ *     runs    { board }           this person's runs started from a board
+ *     start   { board, run }      saves a private notebook there and runs it
+ *     check   { board, id }       its state; when over, its log and file names
+ *     file    { board, id, name } one result file
+ *     code    { board, id }       the code that was run
+ *     forget  { board, id }       drops it from the list; Kaggle keeps its copy
+ *
+ * The sign-in is the ordinary one of ./oauthConnect, against Kaggle's MCP
+ * server. That sign-in opens the whole Kaggle account (Kaggle offers nothing
+ * narrower), so this file reaches only for the few tools below, and only for
+ * notebooks it started itself.
+ *
+ * The list is kept in KV per person and board: colleagues see a result once
+ * its owner puts it into a channel, not before.
+ */
+
+import { seal, open } from './taskCrypto';
+import { accessToken, disconnectServer, secretOf, signedInAs, type OAuthEnv } from './oauthConnect';
+import { BOARD_ID } from './sandbox';
+import {
+    MAX_CODE, MAX_DATASETS, MAX_OUTPUT_BYTES, MAX_RUNS, datasetOf, isOver, logText, maxMinutes, quotaOf, stateOf,
+    type KaggleRun, type KaggleStatus, type Machine, type RunOutput
+} from '../../services/kaggleCore';
+
+export const KAGGLE = 'https://www.kaggle.com/mcp';
+const KEEP_SECONDS = 180 * 24 * 3600;
+const SHAPES: Record<Machine, string | undefined> = { cpu: undefined, gpu: 'NvidiaTeslaT4', tpu: 'TpuV5E8' };
+
+/** The sign-in is missing, expired or withdrawn: the page offers to sign in again. */
+class SignInNeeded extends Error {}
+
+type Json = (body: unknown, status: number) => Response;
+
+const listKey = (uid: string, board: string) => `kaggle:${uid}:${board}`;
+
+const readRuns = async (env: OAuthEnv, uid: string, board: string): Promise<KaggleRun[]> => {
+    const sealed = await env.CONNECTOR_TOKENS!.get(listKey(uid, board));
+    return sealed ? open<KaggleRun[]>(sealed, secretOf(env)) : [];
+};
+
+const writeRuns = async (env: OAuthEnv, uid: string, board: string, runs: KaggleRun[]) =>
+    env.CONNECTOR_TOKENS!.put(listKey(uid, board), await seal(runs.slice(0, MAX_RUNS), secretOf(env)), { expirationTtl: KEEP_SECONDS });
+
+const tokenOf = async (env: OAuthEnv, uid: string): Promise<string> => {
+    const token = await accessToken(env, uid, KAGGLE).catch(error => {
+        throw new SignInNeeded(tell().signInNotRenewed(error instanceof Error ? error.message : String(error)));
+    });
+    if (!token) throw new SignInNeeded(tell().notConnected('Kaggle'));
+    return token;
+};
+
+/** Kaggle names the account at sign-in; asked again only if that was missed. */
+const accountOf = async (env: OAuthEnv, uid: string, token: string): Promise<string | undefined> => {
+    const known = await signedInAs(env, uid, KAGGLE);
+    if (known) return known;
+    const response = await fetch('https://www.kaggle.com/api/v1/oauth2/introspect', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+    });
+    const about: any = await response.json().catch(() => ({}));
+    return response.ok && about.active && typeof about.username === 'string' ? about.username || undefined : undefined;
+};
+
+/** One tool of Kaggle's server. Its answers are JSON inside a text part. */
+const ask = async (token: string, name: string, request: Record<string, unknown>): Promise<any> => {
+    const response = await fetch(KAGGLE, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18'
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { request } } })
+    });
+    const raw = await response.text();
+    if (response.status === 401) throw new SignInNeeded(tell().notConnected('Kaggle'));
+    if (!response.ok) throw new Error(tell().kaggleRefused(response.status));
+
+    let answer: any = null;
+    for (const piece of [raw, ...raw.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5))]) {
+        try {
+            const parsed = JSON.parse(piece);
+            if (parsed?.result || parsed?.error) { answer = parsed; break; }
+        } catch { /* framing around the answer */ }
+    }
+    if (!answer) throw new Error(tell().kaggleRefused(response.status));
+    if (answer.error) throw new Error(tell().kaggleRefused(answer.error.message || answer.error.code));
+
+    const text = (answer.result.content || []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n');
+    if (answer.result.isError) {
+        if (/^\s*unauthenticated/i.test(text)) throw new SignInNeeded(tell().notConnected('Kaggle'));
+        throw new Error(tell().kaggleRefused(text.slice(0, 500) || '?'));
+    }
+    try { return JSON.parse(text); } catch { throw new Error(tell().kaggleRefused(text.slice(0, 200) || '?')); }
+};
+
+const place = (run: KaggleRun) => {
+    const [userName, kernelSlug] = run.ref.split('/');
+    return { userName, kernelSlug };
+};
+
+/** Result files are served from Kaggle's own host for user content, by a signed address. */
+const outputAddress = (raw: unknown): URL | null => {
+    try {
+        const url = new URL(String(raw));
+        return url.protocol === 'https:' && /(^|\.)(kaggleusercontent\.com|kaggle\.com)$/.test(url.hostname) ? url : null;
+    } catch { return null; }
+};
+
+const status = async (env: OAuthEnv, uid: string): Promise<KaggleStatus> => {
+    let token: string;
+    try { token = await tokenOf(env, uid); } catch { return { connected: false }; }
+    const account = await accountOf(env, uid, token).catch(() => undefined);
+    try {
+        const quota = await ask(token, 'get_accelerator_quota', {});
+        const resetsAt = Date.parse(quota.quota_refresh_time);
+        return {
+            connected: true, account, gpu: quotaOf(quota.gpu_quota), tpu: quotaOf(quota.tpu_quota),
+            ...(Number.isFinite(resetsAt) ? { resetsAt } : {})
+        };
+    } catch (error) {
+        if (error instanceof SignInNeeded) return { connected: false };
+        return { connected: true, account, problem: error instanceof Error ? error.message : String(error) };
+    }
+};
+
+/** What the page sent, or null when it is not something to run. */
+const wanted = (raw: any) => {
+    const machine: Machine = raw?.machine === 'gpu' || raw?.machine === 'tpu' ? raw.machine : 'cpu';
+    const minutes = Math.round(Number(raw?.minutes));
+    const datasets = Array.isArray(raw?.datasets) ? raw.datasets.map((d: unknown) => datasetOf(String(d))) : [];
+    if (!/^[a-z0-9]{8,16}$/.test(String(raw?.id)) || typeof raw.code !== 'string' || !raw.code.trim() || raw.code.length > MAX_CODE
+        || !(minutes >= 1 && minutes <= maxMinutes(machine)) || datasets.length > MAX_DATASETS || datasets.includes(null)) return null;
+    return {
+        id: String(raw.id), title: String(raw.title || '').trim().slice(0, 120), code: raw.code as string, notebook: raw.notebook === true,
+        machine, minutes, internet: raw.internet === true, datasets: datasets as string[]
+    };
+};
+
+const start = async (env: OAuthEnv, uid: string, board: string, raw: unknown): Promise<KaggleRun | null> => {
+    const run = wanted(raw);
+    if (!run) return null;
+    const runs = await readRuns(env, uid, board);
+    const known = runs.find(r => r.id === run.id);
+    if (known) return known;
+
+    const token = await tokenOf(env, uid);
+    const account = await accountOf(env, uid, token);
+    if (!account) throw new SignInNeeded(tell().notConnected('Kaggle'));
+
+    // Kaggle builds the address from the title, in Latin letters only. The
+    // person's own title stays with us.
+    const name = `potok-run-${run.id}`;
+    const saved = await ask(token, 'save_notebook', {
+        slug: `${account}/${name}`,
+        newTitle: name.replace(/-/g, ' '),
+        text: run.code,
+        language: 'python',
+        kernelType: run.notebook ? 'notebook' : 'script',
+        isPrivate: true,
+        enableInternet: run.internet,
+        enableGpu: run.machine === 'gpu',
+        enableTpu: run.machine === 'tpu',
+        ...(SHAPES[run.machine] ? { machineShape: SHAPES[run.machine] } : {}),
+        datasetDataSources: run.datasets,
+        sessionTimeoutSeconds: run.minutes * 60,
+        kernelExecutionType: 'SaveAndRunAll'
+    });
+    if (saved.error) throw new Error(tell().kaggleRefused(saved.error));
+
+    const parts = String(saved.ref || '').split('/').filter(Boolean).slice(-2);
+    const ref = parts.length === 2 && parts[0].toLowerCase() === account.toLowerCase() ? parts.join('/') : `${account}/${name}`;
+    const { code, ...rest } = run;
+    const missing = Array.isArray(saved.invalid_dataset_sources) ? saved.invalid_dataset_sources.map(String) : [];
+    const record: KaggleRun = {
+        ...rest, title: rest.title || name, ref, url: `https://www.kaggle.com/code/${ref}`,
+        startedAt: Date.now(), state: 'queued', ...(missing.length ? { missing } : {})
+    };
+    await writeRuns(env, uid, board, [record, ...runs]);
+    return record;
+};
+
+/** Follows the list to the file, or to its end. */
+const outputs = async (token: string, run: KaggleRun, find?: string) => {
+    const files: Array<{ url: string, file_name: string }> = [];
+    let log = '', pageToken = '';
+    for (let page = 0; page < 5; page++) {
+        const part = await ask(token, 'list_notebook_session_output', { ...place(run), pageSize: 100, ...(pageToken ? { pageToken } : {}) });
+        files.push(...(part.files || []));
+        log ||= part.log || '';
+        pageToken = part.next_page_token || '';
+        if (!pageToken || (find && files.some(f => f.file_name === find))) break;
+    }
+    return { files, log, more: Boolean(pageToken) };
+};
+
+const check = async (env: OAuthEnv, uid: string, board: string, run: KaggleRun): Promise<{ run: KaggleRun, output?: RunOutput }> => {
+    const token = await tokenOf(env, uid);
+    const next = { ...run };
+    if (!isOver(run.state)) {
+        const now = await ask(token, 'get_notebook_session_status', place(run));
+        next.state = stateOf(now.status);
+        if (now.failure_message) next.failure = String(now.failure_message).slice(0, 1000);
+        if (isOver(next.state)) next.seenFinishedAt = Date.now();
+    }
+    // We asked for a private notebook; make sure that is what came out.
+    if (next.isPrivate === undefined) {
+        const info = await ask(token, 'get_notebook_info', place(run)).catch(() => null);
+        if (typeof info?.metadata?.is_private === 'boolean') next.isPrivate = info.metadata.is_private;
+    }
+    if (JSON.stringify(next) !== JSON.stringify(run)) {
+        const runs = await readRuns(env, uid, board);
+        await writeRuns(env, uid, board, runs.map(r => r.id === run.id ? next : r));
+    }
+    if (!isOver(next.state)) return { run: next };
+    const { files, log, more } = await outputs(token, next);
+    return { run: next, output: { log: logText(log), files: files.map(f => String(f.file_name)), more } };
+};
+
+const file = async (env: OAuthEnv, uid: string, run: KaggleRun, name: string, cors: Record<string, string>, json: Json): Promise<Response> => {
+    const found = (await outputs(await tokenOf(env, uid), run, name)).files.find(f => f.file_name === name);
+    const url = outputAddress(found?.url);
+    if (!url) return json({ error: tell().noFile }, 404);
+    // The address is signed by itself: the person's token is not sent along.
+    const got = await fetch(url.toString());
+    if (!got.ok || !got.body) return json({ error: tell().downloadFailed(got.status) }, 502);
+    const tooBig = () => json({ error: tell().fileTooBig(MAX_OUTPUT_BYTES / 1024 / 1024) }, 413);
+    if (Number(got.headers.get('Content-Length')) > MAX_OUTPUT_BYTES) return tooBig();
+
+    const reader = got.body.getReader();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MAX_OUTPUT_BYTES) { await reader.cancel(); return tooBig(); }
+        parts.push(value);
+    }
+    // Never a type a browser would open as a page of ours.
+    return new Response(new Blob(parts as any[]), {
+        status: 200, headers: { ...cors, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' }
+    });
+};
+
+export const handleKaggle = async (request: Request, env: OAuthEnv, uid: string, json: Json, cors: Record<string, string>): Promise<Response> => {
+    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: tell().notEnabled }, 501);
+    const body: any = await request.json().catch(() => ({}));
+    if (body.action === 'status') return json(await status(env, uid), 200);
+    if (body.action === 'disconnect') { await disconnectServer(env, uid, KAGGLE); return json({ ok: true }, 200); }
+
+    const board = String(body.board || '');
+    if (!BOARD_ID.test(board)) return json({ error: 'bad board id' }, 400);
+    try {
+        if (body.action === 'runs') return json({ runs: await readRuns(env, uid, board) }, 200);
+        if (body.action === 'start') {
+            const run = await start(env, uid, board, body.run);
+            return run ? json({ run }, 200) : json({ error: tell().kaggleBadRun }, 400);
+        }
+        const runs = await readRuns(env, uid, board);
+        const run = runs.find(r => r.id === body.id);
+        if (!run) return json({ error: tell().noKaggleRun }, 404);
+        if (body.action === 'forget') {
+            await writeRuns(env, uid, board, runs.filter(r => r !== run));
+            return json({ ok: true }, 200);
+        }
+        if (body.action === 'check') return json(await check(env, uid, board, run), 200);
+        if (body.action === 'file') return await file(env, uid, run, String(body.name || ''), cors, json);
+        if (body.action === 'code') {
+            const info = await ask(await tokenOf(env, uid), 'get_notebook_info', place(run));
+            return json({ code: String(info?.blob?.source ?? '') }, 200);
+        }
+        return json({ error: 'unknown action' }, 400);
+    } catch (error) {
+        if (error instanceof SignInNeeded) return json({ error: error.message, signIn: true }, 409);
+        throw error;
+    }
+};

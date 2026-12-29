@@ -27,9 +27,11 @@ export const connectedMcpUrl = (server: string): string =>
     `${workerUrl}/connect/mcp?server=${encodeURIComponent(server)}`;
 
 /** Opens the provider's sign-in in a new window. */
-export const startOAuthConnection = async (server: string): Promise<void> => {
+export const startOAuthConnection = async (server: string): Promise<string> => {
     const { authorizeUrl } = await post('/oauth/start', { server });
     window.open(authorizeUrl, '_blank', 'noopener,width=520,height=720');
+    // For a link of one's own: phones block a window opened after a wait.
+    return authorizeUrl;
 };
 
 export const oauthConnected = async (server: string): Promise<boolean> =>
