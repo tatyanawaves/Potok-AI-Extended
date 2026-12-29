@@ -1,5 +1,5 @@
 import {
-    collection, deleteDoc, doc, getDocsFromServer, limit, query, startAfter,
+    collection, deleteDoc, doc, getCountFromServer, getDocsFromServer, limit, query, startAfter,
     updateDoc, where, writeBatch
 } from 'firebase/firestore';
 import type { DocumentReference, Firestore, Query, QueryDocumentSnapshot } from 'firebase/firestore';
@@ -9,6 +9,17 @@ import { isGone } from './taskWatch.ts';
 import { say } from './uiMessages.ts';
 
 const PAGE_SIZE = 40;
+
+/**
+ * Which of these hold anything. Most parts of a board are empty, and counting
+ * them all at once takes one round trip instead of one for each. Only counting
+ * may run in parallel: many server reads at a time, mixed with deletions, make
+ * the SDK report the database as unavailable.
+ */
+const filled = async (sources: Query[]): Promise<Query[]> => {
+    const counts = await Promise.all(sources.map(source => getCountFromServer(source)));
+    return sources.filter((_, i) => counts[i].data().count > 0);
+};
 
 /** Always read the server: an empty offline cache cannot confirm a purge. */
 export async function drain(source: Query, beforeDelete?: (row: QueryDocumentSnapshot) => Promise<void>) {
@@ -91,26 +102,22 @@ export async function purgeBoardData(
     await stopTasks(tasks);
 
     async function clearChannel(channel: DocumentReference) {
-        await clearMessages(collection(channel, 'messages'), boardId, channel.id, removeFiles);
-        await drain(collection(channel, 'memory'));
-        await drain(collection(channel, 'drafts'));
+        const messages = collection(channel, 'messages');
+        for (const part of await filled([messages, collection(channel, 'memory'), collection(channel, 'drafts')])) {
+            if (part === messages) await clearMessages(messages, boardId, channel.id, removeFiles);
+            else await drain(part);
+        }
     }
 
-    await drain(tasks);
-    await drain(scoped('notes'));
     // The worker drops a schedule's stored key once its document is gone.
-    await drain(scoped('schedules'));
-    // The knowledge base belongs to the whole board, not to one channel.
-    if (!channelId) {
-        await drain(collection(board, 'invites'));
-        await drain(collection(board, 'decisions'));
-        await drain(collection(board, 'papers'));
-        await drain(collection(board, 'calcData'));
-        await drain(collection(board, 'calculations'));
-        for (const set of (await getDocsFromServer(collection(board, 'labelings'))).docs) await eraseLabeling(db, boardId, set.id, set.data().raters);
-        await drain(collection(board, 'analyses'));
-        await drain(collection(board, 'kbChunks'));
-        await drain(collection(board, 'knowledge'));
+    const parts = [tasks, scoped('notes'), scoped('schedules')];
+    const labelings = collection(board, 'labelings');
+    // The rest belongs to the whole board, not to one channel.
+    if (!channelId) parts.push(labelings, ...['invites', 'decisions', 'papers', 'calcData', 'calculations', 'analyses', 'kbChunks', 'knowledge']
+        .map(name => collection(board, name)));
+    for (const part of await filled(parts)) {
+        if (part === labelings) for (const set of (await getDocsFromServer(labelings)).docs) await eraseLabeling(db, boardId, set.id, set.data().raters);
+        else await drain(part);
     }
     if (channelId) await clearChannel(target);
     else await drain(channels, channel => clearChannel(channel.ref));

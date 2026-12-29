@@ -1725,6 +1725,10 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                             {modal.kind === 'deleteChannel' && `#${modal.channelName} — ${t.channelDeleteConfirm || 'все сообщения и вложения канала будут удалены безвозвратно, у всех участников доски.'}`}
                         </p>
 
+                        {isSubmitting && isDestructiveModal(modal) && (
+                            <p role="status" className="mb-4 text-xs text-amber-300 animate-pulse">{t.deletingHint}</p>
+                        )}
+
                         {modal.kind === 'library' && (
                             <div className="mb-4 max-h-72 overflow-y-auto space-y-1 border border-slate-800 rounded-lg p-2">
                                 {savedBots.length === 0 ? (
@@ -2259,7 +2263,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     }`}
                             >
                                 {isSubmitting
-                                    ? '...'
+                                    ? (isDestructiveModal(modal) ? t.deletingNow : '...')
                                     : isDestructiveModal(modal)
                                         ? (t.delete || 'Удалить')
                                         : modal.kind === 'discussion'
