@@ -88,6 +88,8 @@ export const logText = (raw: unknown): string => {
     text = text
         // eslint-disable-next-line no-control-regex
         .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
+        // Kaggle turns every notebook into a page afterwards, and these are that tool's own warnings.
+        .replace(/^\S*\/(?:mistune|nbconvert\/\S+)\.py:\d+: \w*Warning: .*\n(?:[ \t]+.*(?:\n|$))?/gm, '')
         .split('\n').filter(line => !line.startsWith('[NbConvertApp]')).join('\n')
         .trim();
     return text.length > MAX_LOG ? `…\n${text.slice(-MAX_LOG)}` : text;

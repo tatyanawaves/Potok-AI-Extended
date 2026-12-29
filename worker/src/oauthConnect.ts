@@ -97,8 +97,11 @@ const discover = async (server: string): Promise<ServerAuth> => {
     };
 };
 
+/** The standard says `error` is a word; Google's services, Kaggle among them, send an object with a message. */
+const reasonIn = (data: any): string => String(data?.error_description || data?.error?.message || (typeof data?.error === 'string' ? data.error : ''));
+
 /** One registered client per server and redirect address, reused by every user. */
-const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redirectUri: string): Promise<string> => {
+const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redirectUri: string, name: string): Promise<string> => {
     const kv = env.CONNECTOR_TOKENS!;
     const key = `client:${await hash(server + redirectUri)}`;
     const cached = await kv.get(key);
@@ -109,7 +112,7 @@ const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redire
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-            client_name: 'Potok',
+            client_name: name,
             redirect_uris: [redirectUri],
             grant_types: ['authorization_code', 'refresh_token'],
             response_types: ['code'],
@@ -117,28 +120,28 @@ const clientFor = async (env: OAuthEnv, server: string, auth: ServerAuth, redire
         })
     });
     const data: any = await r.json().catch(() => ({}));
-    if (!r.ok || !data.client_id) throw new Error(tell().registrationFailed(data.error_description || data.error || r.status));
+    if (!r.ok || !data.client_id) throw new Error(tell().registrationFailed(reasonIn(data) || r.status));
     await kv.put(key, data.client_id);
     return data.client_id;
 };
 
-export const handleOAuthStart = async (
-    request: Request, env: OAuthEnv, uid: string, json: Json
-): Promise<Response> => {
-    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: tell().notEnabled }, 501);
-    const body: any = await request.json().catch(() => ({}));
-    const server = checkServerUrl(body.server);
-
+/**
+ * The address of the provider's sign-in page, and the one-time state its answer
+ * belongs to. `registered` is for a provider that registers apps under one
+ * address and lets them sign in with another.
+ */
+export const beginSignIn = async (
+    env: OAuthEnv, uid: string, server: string, redirectUri: string, name = 'Potok', registered = redirectUri
+): Promise<{ url: string, state: string }> => {
     const auth = await discover(server);
-    const redirectUri = `${new URL(request.url).origin}/oauth/callback`;
-    const clientId = await clientFor(env, server, auth, redirectUri);
+    const clientId = await clientFor(env, server, auth, registered, name);
 
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
 
     // Ten minutes to finish signing in; the state is what ties the callback to this user.
-    await env.CONNECTOR_TOKENS.put(`state:${state}`, await seal({
+    await env.CONNECTOR_TOKENS!.put(`state:${state}`, await seal({
         uid, server, verifier, clientId, redirectUri, tokenEndpoint: auth.tokenEndpoint, language: languageNow()
     }, secretOf(env)), { expirationTtl: 600 });
 
@@ -151,7 +154,56 @@ export const handleOAuthStart = async (
     url.searchParams.set('state', state);
     url.searchParams.set('scope', auth.scopes.join(' '));
     url.searchParams.set('resource', server);
-    return json({ authorizeUrl: url.toString() }, 200);
+    return { url: url.toString(), state };
+};
+
+export const handleOAuthStart = async (
+    request: Request, env: OAuthEnv, uid: string, json: Json
+): Promise<Response> => {
+    if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: tell().notEnabled }, 501);
+    const body: any = await request.json().catch(() => ({}));
+    const { url } = await beginSignIn(env, uid, checkServerUrl(body.server), `${new URL(request.url).origin}/oauth/callback`);
+    return json({ authorizeUrl: url }, 200);
+};
+
+/** What a sign-in was started with, once: null when it is unknown or older than ten minutes. */
+export const takePending = async (env: OAuthEnv, state: string): Promise<any | null> => {
+    const sealed = await env.CONNECTOR_TOKENS!.get(`state:${state}`);
+    if (!sealed) return null;
+    await env.CONNECTOR_TOKENS!.delete(`state:${state}`);
+    return open<any>(sealed, secretOf(env));
+};
+
+/**
+ * Tokens just written, for a minute: KV may go on answering that a key is
+ * missing for that long after it was looked for, and people act right after
+ * signing in. Sealed, as in KV.
+ */
+const justKept = new Map<string, { sealed: string, until: number }>();
+const keepToken = async (env: OAuthEnv, key: string, sealed: string) => {
+    await env.CONNECTOR_TOKENS!.put(key, sealed);
+    justKept.set(key, { sealed, until: Date.now() + 90_000 });
+};
+const keptToken = async (env: OAuthEnv, key: string): Promise<string | null> => {
+    const fresh = justKept.get(key);
+    if (fresh && fresh.until > Date.now()) return fresh.sealed;
+    justKept.delete(key);
+    return await env.CONNECTOR_TOKENS?.get(key) ?? null;
+};
+
+/** Turns the provider's one-time code into a kept token. */
+export const completeSignIn = async (env: OAuthEnv, pending: any, code: string): Promise<void> => {
+    const tokens = await exchange(pending.tokenEndpoint, {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: pending.redirectUri,
+        client_id: pending.clientId,
+        code_verifier: pending.verifier,
+        resource: pending.server
+    });
+    await keepToken(env, await tokenKey(pending.uid, pending.server), await seal({
+        ...tokens, clientId: pending.clientId, tokenEndpoint: pending.tokenEndpoint
+    }, secretOf(env)));
 };
 
 /** Some of the text comes from the address or the provider, so it is escaped. */
@@ -172,7 +224,7 @@ const exchange = async (tokenEndpoint: string, params: Record<string, string>): 
         body: new URLSearchParams(params).toString()
     });
     const data: any = await r.json().catch(() => ({}));
-    if (!r.ok || !data.access_token) throw new Error(data.error_description || data.error || `token endpoint ${r.status}`);
+    if (!r.ok || !data.access_token) throw new Error(reasonIn(data) || `token endpoint ${r.status}`);
     return {
         access_token: data.access_token,
         refresh_token: data.refresh_token || params.refresh_token,
@@ -188,28 +240,15 @@ export const handleOAuthCallback = async (request: Request, env: OAuthEnv): Prom
     if (!env.CONNECTOR_TOKENS) return page(tell().oauthOffTitle, tell().oauthOff, 501);
     if (url.searchParams.get('error')) return page(tell().signInCancelled, url.searchParams.get('error_description') || url.searchParams.get('error')!, 400);
 
-    const sealed = await env.CONNECTOR_TOKENS.get(`state:${state}`);
-    if (!sealed || !code) return page(tell().linkExpiredTitle, tell().linkExpired, 400);
-    await env.CONNECTOR_TOKENS.delete(`state:${state}`);
-
-    const pending = await open<any>(sealed, secretOf(env));
+    const pending = code ? await takePending(env, state) : null;
+    if (!pending) return page(tell().linkExpiredTitle, tell().linkExpired, 400);
     // The provider sends the browser back, whose own language may differ from the app's.
     return inLanguage(pending.language, () => finishSignIn(env, pending, code));
 };
 
 const finishSignIn = async (env: OAuthEnv, pending: any, code: string): Promise<Response> => {
     try {
-        const tokens = await exchange(pending.tokenEndpoint, {
-            grant_type: 'authorization_code',
-            code,
-            redirect_uri: pending.redirectUri,
-            client_id: pending.clientId,
-            code_verifier: pending.verifier,
-            resource: pending.server
-        });
-        await env.CONNECTOR_TOKENS!.put(await tokenKey(pending.uid, pending.server), await seal({
-            ...tokens, clientId: pending.clientId, tokenEndpoint: pending.tokenEndpoint
-        }, secretOf(env)));
+        await completeSignIn(env, pending, code);
         return page(tell().connectedTitle, tell().connected(new URL(pending.server).host));
     } catch (error) {
         return page(tell().connectFailed, error instanceof Error ? error.message : String(error), 502);
@@ -218,9 +257,8 @@ const finishSignIn = async (env: OAuthEnv, pending: any, code: string): Promise<
 
 /** The user's token for a server, refreshed when it is about to expire. */
 export const accessToken = async (env: OAuthEnv, uid: string, server: string): Promise<string | null> => {
-    const kv = env.CONNECTOR_TOKENS!;
     const key = await tokenKey(uid, server);
-    const sealed = await kv.get(key);
+    const sealed = await keptToken(env, key);
     if (!sealed) return null;
 
     const stored = await open<Tokens & { clientId: string, tokenEndpoint: string }>(sealed, secretOf(env));
@@ -232,25 +270,27 @@ export const accessToken = async (env: OAuthEnv, uid: string, server: string): P
         client_id: stored.clientId,
         resource: server
     });
-    await kv.put(key, await seal({ ...stored, ...fresh }, secretOf(env)));
+    await keepToken(env, key, await seal({ ...stored, ...fresh }, secretOf(env)));
     return fresh.access_token;
 };
 
 /** The account name the provider gave at sign-in, if it gave one. */
 export const signedInAs = async (env: OAuthEnv, uid: string, server: string): Promise<string | undefined> => {
-    const sealed = await env.CONNECTOR_TOKENS?.get(await tokenKey(uid, server));
+    const sealed = await keptToken(env, await tokenKey(uid, server));
     return sealed ? (await open<Tokens>(sealed, secretOf(env))).username : undefined;
 };
 
 export const disconnectServer = async (env: OAuthEnv, uid: string, server: string): Promise<void> => {
-    await env.CONNECTOR_TOKENS?.delete(await tokenKey(uid, server));
+    const key = await tokenKey(uid, server);
+    justKept.delete(key);
+    await env.CONNECTOR_TOKENS?.delete(key);
 };
 
 export const handleOAuthStatus = async (request: Request, env: OAuthEnv, uid: string, json: Json): Promise<Response> => {
     const body: any = await request.json().catch(() => ({}));
     const server = checkServerUrl(body.server);
     if (!env.CONNECTOR_TOKENS) return json({ connected: false, enabled: false }, 200);
-    return json({ connected: Boolean(await env.CONNECTOR_TOKENS.get(await tokenKey(uid, server))), enabled: true }, 200);
+    return json({ connected: Boolean(await keptToken(env, await tokenKey(uid, server))), enabled: true }, 200);
 };
 
 export const handleOAuthDisconnect = async (request: Request, env: OAuthEnv, uid: string, json: Json): Promise<Response> => {

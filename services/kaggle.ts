@@ -1,6 +1,5 @@
 import { auth } from './firebase';
 import { PIPEDREAM_WORKER_URL } from './pipedream';
-import { startOAuthConnection } from './connectors';
 import { say, uiLanguage } from './uiMessages';
 import type { KaggleRun, KaggleStatus, RunOutput } from './kaggleCore';
 
@@ -8,6 +7,8 @@ import type { KaggleRun, KaggleStatus, RunOutput } from './kaggleCore';
 
 /** Kaggle has to be signed in to again before this can work. */
 export class SignInAgain extends Error {}
+/** This sign-in attempt is spent: the next one starts from Kaggle's page. */
+export class NewAttempt extends Error {}
 
 const call = async (action: string, body: object = {}): Promise<Response> => {
     const user = auth.currentUser;
@@ -20,11 +21,15 @@ const call = async (action: string, body: object = {}): Promise<Response> => {
     if (response.ok) return response;
     const data = await response.json().catch(() => ({}));
     const text = data.error || say().server.answered(response.status);
+    if (data.again) throw new NewAttempt(text);
     throw data.signIn ? new SignInAgain(text) : new Error(text);
 };
 const ask = async (action: string, body?: object): Promise<any> => (await call(action, body)).json();
 
-export const signInToKaggle = (): Promise<string> => startOAuthConnection('https://www.kaggle.com/mcp');
+/** Kaggle's sign-in page ends with a code; `attempt` says which sign-in the code belongs to. */
+export interface SignIn { url: string; attempt: string }
+export const signInToKaggle = (): Promise<SignIn> => ask('signin');
+export const confirmSignIn = (attempt: string, code: string): Promise<KaggleStatus> => ask('confirm', { attempt, code });
 export const signOutOfKaggle = (): Promise<void> => ask('disconnect');
 export const kaggleStatus = (): Promise<KaggleStatus> => ask('status');
 

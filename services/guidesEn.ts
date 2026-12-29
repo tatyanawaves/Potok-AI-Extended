@@ -360,7 +360,7 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
         title: 'Kaggle runs',
         summary: 'Python code runs on Kaggle under your own account, on a processor, a graphics card or a TPU, using your free hours.',
         steps: [
-            'On a board press “Kaggle” → “Connect Kaggle” and sign in on Kaggle’s site with your own account. Each member connects their own.',
+            'On a board press “Kaggle” → “Connect Kaggle”, sign in on Kaggle’s site with your own account and paste the code Kaggle shows into the window. Each member connects their own.',
             'At the top you see how many GPU and TPU hours are left this week.',
             '“New run”: paste the code or open a .py or .ipynb file, choose what to run it on and the time after which it stops by itself.',
             'Files you will need later should be saved from the code into /kaggle/working.',

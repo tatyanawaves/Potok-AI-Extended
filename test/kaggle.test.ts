@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { datasetsOf, hoursOf, logText, notebookOf, quotaOf, stateOf } from '../services/kaggleCore';
-import { KAGGLE, handleKaggle } from '../worker/src/kaggle';
-import { handleOAuthCallback, handleOAuthStart } from '../worker/src/oauthConnect';
+import { CODE_PAGE, KAGGLE, handleKaggle } from '../worker/src/kaggle';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,9 +30,15 @@ const world = (tools: Record<string, (request: any) => Response> = {}) => {
             authorization_endpoint: 'https://www.kaggle.com/api/v1/oauth2/authorize', token_endpoint: 'https://www.kaggle.com/api/v1/oauth2/token',
             registration_endpoint: 'https://www.kaggle.com/api/v1/oauth2/register'
         });
-        if (url.endsWith('/oauth2/register')) return json({ client_id: 'potok' });
+        if (url.endsWith('/oauth2/register')) {
+            // The way Kaggle does it: the id is the name, and only a local address can be registered.
+            const asked = JSON.parse(init.body);
+            if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(asked.redirect_uris[0])) return json({ error: { code: 400, message: 'Redirect uri must be a localhost uri' } }, 400);
+            return json({ client_id: asked.client_name.toLowerCase().replace(/ /g, '-') });
+        }
         if (url.endsWith('/oauth2/token')) {
             const code = new URLSearchParams(init.body).get('code');
+            if (code === 'wrong') return json({ error: { code: 400, message: 'invalid code' } }, 400);
             return json({ access_token: `token-${code}`, refresh_token: 'r', expires_in: 3600, username: code });
         }
         if (url === KAGGLE) {
@@ -49,9 +54,13 @@ const world = (tools: Record<string, (request: any) => Response> = {}) => {
         return { status: response.status, body: response.headers.get('Content-Type')?.includes('json') ? await response.json() as any : await response.text() };
     };
     const signIn = async (uid: string, name: string) => {
-        const started = await (await handleOAuthStart(new Request('https://w.test/oauth/start', { method: 'POST', body: JSON.stringify({ server: KAGGLE }) }), env, uid, json)).json() as any;
-        const state = new URL(started.authorizeUrl).searchParams.get('state');
-        expect((await handleOAuthCallback(new Request(`https://w.test/oauth/callback?state=${state}&code=${name}`), env)).status).toBe(200);
+        const { url, attempt } = (await ask(uid, 'signin')).body;
+        const address = new URL(url).searchParams;
+        expect([address.get('redirect_uri'), address.get('client_id')!.length > 8, address.get('state')!.length >= 32]).toEqual([CODE_PAGE, true, true]);
+        const before = calls.length;
+        expect((await ask(uid, 'confirm', { attempt, code: ` ${name} ` })).status).toBe(200);
+        // Signing in ends with a look at the hours left, which is not what the tests count.
+        calls.length = before;
     };
     return { ask, signIn, calls, visited, kept };
 };
@@ -65,6 +74,17 @@ describe('what Kaggle says, read', () => {
         expect(quotaOf({ time_used: '3600s', time_reserved: '1800s', total_time_allowed: '108000s' })).toEqual({ used: 1.5, total: 30 });
         expect(quotaOf({})).toBeUndefined();
     });
+    it('leaves out the warnings of the tool that turns notebooks into pages, and only those', () => {
+        const own = "/kaggle/working/a.py:3: UserWarning: mine\n  x = 1";
+        const raw = [
+            'SD of the mean: 0.1822\n',
+            "/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n  cells[i][c] = re.sub('x', '|', cell)\n",
+            `${own}\n`,
+            "/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n  text = re.sub(r'_', '_', text)\n",
+        ].map(data => ({ data }));
+        expect(logText(JSON.stringify(raw))).toBe(`SD of the mean: 0.1822\n${own}`);
+    });
+
     it('turns the log into text, keeping its end', () => {
         expect(logText(JSON.stringify([{ data: '[NbConvertApp] x\n' }, { data: '\u001b[31mмощность' }, { data: ' 0.8\n' }]))).toBe('мощность 0.8');
         expect(logText('plain')).toBe('plain');
@@ -89,6 +109,17 @@ describe('runs on each person\'s own Kaggle account', () => {
         expect((await w.ask('u1', 'status')).body).toEqual({ connected: true, account: 'anna', gpu: { used: 10, total: 30 }, resetsAt: Date.UTC(2027, 0, 2) });
         expect((await w.ask('u2', 'status')).body).toEqual({ connected: false });
         expect([...w.kept.values()].join()).not.toContain('token-anna');
+    });
+
+    it('takes a code only for the attempt and the person it was given to', async () => {
+        const w = world();
+        const { attempt } = (await w.ask('v1', 'signin')).body;
+        expect((await w.ask('v2', 'confirm', { attempt, code: 'anna' })).status).toBe(410);
+        expect((await w.ask('v1', 'confirm', { attempt, code: 'anna' })).body.again).toBe(true);
+        const second = (await w.ask('v1', 'signin')).body.attempt;
+        expect((await w.ask('v1', 'confirm', { attempt: second, code: ' ' })).status).toBe(400);
+        expect(await w.ask('v1', 'confirm', { attempt: second, code: 'wrong' })).toMatchObject({ status: 502, body: { again: true, error: expect.stringContaining('invalid code') } });
+        expect((await w.ask('v1', 'status')).body).toEqual({ connected: false });
     });
 
     it('starts a private notebook on the asker\'s account, once', async () => {

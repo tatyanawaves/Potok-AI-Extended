@@ -3,6 +3,8 @@ import { tell } from './messages';
  * Runs on Kaggle, on each person's own account and weekly hours.
  *
  *   POST /kaggle { action, … }
+ *     signin                      Kaggle's sign-in page, and a name for this attempt
+ *     confirm { attempt, code }   the code Kaggle showed there
  *     status                      signed in or not, whose account, hours left
  *     runs    { board }           this person's runs started from a board
  *     start   { board, run }      saves a private notebook there and runs it
@@ -11,8 +13,10 @@ import { tell } from './messages';
  *     code    { board, id }       the code that was run
  *     forget  { board, id }       drops it from the list; Kaggle keeps its copy
  *
- * The sign-in is the ordinary one of ./oauthConnect, against Kaggle's MCP
- * server. That sign-in opens the whole Kaggle account (Kaggle offers nothing
+ * The sign-in is the one of ./oauthConnect, against Kaggle's MCP server, but
+ * for its end: Kaggle sends people back only to their own computer or to a
+ * page of its own that shows a code, so the code is pasted into our window.
+ * That sign-in opens the whole Kaggle account (Kaggle offers nothing
  * narrower), so this file reaches only for the few tools below, and only for
  * notebooks it started itself.
  *
@@ -21,7 +25,7 @@ import { tell } from './messages';
  */
 
 import { seal, open } from './taskCrypto';
-import { accessToken, disconnectServer, secretOf, signedInAs, type OAuthEnv } from './oauthConnect';
+import { accessToken, beginSignIn, completeSignIn, disconnectServer, takePending, secretOf, signedInAs, type OAuthEnv } from './oauthConnect';
 import { BOARD_ID } from './sandbox';
 import {
     MAX_CODE, MAX_DATASETS, MAX_OUTPUT_BYTES, MAX_RUNS, datasetOf, isOver, logText, maxMinutes, quotaOf, stateOf,
@@ -29,6 +33,12 @@ import {
 } from '../../services/kaggleCore';
 
 export const KAGGLE = 'https://www.kaggle.com/mcp';
+/** The only return address Kaggle takes from a site: its own page with a code to copy. */
+export const CODE_PAGE = 'https://www.kaggle.com/account/api/oauth/token';
+/** Kaggle makes the app's id of its name, and refuses ids as short as "potok". */
+const APP_NAME = 'Neon Potok Messenger';
+/** Kaggle registers apps only under a local address, though it signs them in with its code page too. Nothing is ever sent here. */
+const REGISTERED = 'http://127.0.0.1/oauth/callback';
 const KEEP_SECONDS = 180 * 24 * 3600;
 const SHAPES: Record<Machine, string | undefined> = { cpu: undefined, gpu: 'NvidiaTeslaT4', tpu: 'TpuV5E8' };
 
@@ -250,6 +260,20 @@ const file = async (env: OAuthEnv, uid: string, run: KaggleRun, name: string, co
 export const handleKaggle = async (request: Request, env: OAuthEnv, uid: string, json: Json, cors: Record<string, string>): Promise<Response> => {
     if (!env.CONNECTOR_TOKENS || !secretOf(env)) return json({ error: tell().notEnabled }, 501);
     const body: any = await request.json().catch(() => ({}));
+    if (body.action === 'signin') {
+        const { url, state } = await beginSignIn(env, uid, KAGGLE, CODE_PAGE, APP_NAME, REGISTERED);
+        return json({ url, attempt: state }, 200);
+    }
+    if (body.action === 'confirm') {
+        const code = String(body.code || '').trim();
+        if (!code) return json({ error: tell().kaggleNoCode }, 400);
+        const pending = await takePending(env, String(body.attempt || ''));
+        if (!pending || pending.uid !== uid || pending.server !== KAGGLE) return json({ error: tell().kaggleLateCode, again: true }, 410);
+        try { await completeSignIn(env, pending, code); } catch (error) {
+            return json({ error: tell().kaggleRefused(error instanceof Error ? error.message : String(error)), again: true }, 502);
+        }
+        return json(await status(env, uid), 200);
+    }
     if (body.action === 'status') return json(await status(env, uid), 200);
     if (body.action === 'disconnect') { await disconnectServer(env, uid, KAGGLE); return json({ ok: true }, 200); }
 

@@ -9,7 +9,7 @@ import {
     KaggleRun, KaggleStatus, MAX_CODE, MAX_DATASETS, Machine, Quota, RunOutput, datasetsOf, isOver, maxMinutes, notebookOf
 } from '../../services/kaggleCore';
 import {
-    NewRun, SignInAgain, checkRun, codeOfRun, forgetRun, kaggleStatus, listRuns, runFile, signInToKaggle, signOutOfKaggle, startRun
+    NewAttempt, NewRun, SignIn, SignInAgain, checkRun, codeOfRun, confirmSignIn, forgetRun, kaggleStatus, listRuns, runFile, signInToKaggle, signOutOfKaggle, startRun
 } from '../../services/kaggle';
 import { Hint } from '../Learning';
 import { useConfirm } from '../Confirm';
@@ -22,7 +22,7 @@ const TEXT = {
         hint: 'Код выполняется на серверах Kaggle под вашим аккаунтом и тратит ваши бесплатные часы. Список запусков видите только вы, пока не отправите результат в канал.',
         connect: 'Подключить Kaggle', again: 'Войти заново', connectHint: 'Войдёте на сайте Kaggle под своим аккаунтом. Пароль сервис не видит.',
         access: 'Kaggle даёт только полный доступ к аккаунту. Сервис использует его лишь для запусков из этого окна и их результатов. Доступ хранится на сервере зашифрованным.',
-        terms: 'По условиям Kaggle пользоваться им можно только для себя и не в коммерческих целях.', openSignIn: 'Открыть вход Kaggle', waiting: 'Жду вход. После него подключение появится здесь в течение минуты.',
+        terms: 'По условиям Kaggle пользоваться им можно только для себя и не в коммерческих целях.', openSignIn: 'Открыть вход Kaggle', step1: 'Откройте вход, войдите и разрешите доступ. Kaggle покажет код.', step2: 'Скопируйте код и вставьте сюда в течение 10 минут.', pasted: 'Код с сайта Kaggle', confirm: 'Готово',
         account: 'Аккаунт', signOut: 'Отключить', signOutSure: 'Отключить Kaggle? Идущие расчёты продолжатся, но увидеть их здесь можно будет только после нового входа.',
         gpu: 'Видеокарта (GPU)', tpu: 'Ускоритель TPU', cpu: 'Процессор', left: 'осталось', of: 'из', h: 'ч', resets: 'Обновится', noQuota: 'Kaggle не сообщил остаток часов.',
         create: 'Новый запуск', empty: 'Запусков пока нет.', title: 'Название', titleEg: 'Обучение модели, вариант 2', code: 'Код на Python', openFile: 'Открыть .py или .ipynb', sample: 'Вставить пример',
@@ -42,7 +42,7 @@ const TEXT = {
         hint: 'The code runs on Kaggle under your own account and uses your free hours. Only you see this list until you send a result to the channel.',
         connect: 'Connect Kaggle', again: 'Sign in again', connectHint: 'You sign in on Kaggle’s site with your own account. This service never sees the password.',
         access: 'Kaggle offers only full access to an account. The service uses it solely for runs from this window and their results. The access is kept encrypted on the server.',
-        terms: 'Kaggle’s terms allow only personal, non-commercial use.', openSignIn: 'Open the Kaggle sign-in', waiting: 'Waiting for the sign-in. The connection appears here within a minute after it.',
+        terms: 'Kaggle’s terms allow only personal, non-commercial use.', openSignIn: 'Open the Kaggle sign-in', step1: 'Open the sign-in, sign in and allow access. Kaggle will show a code.', step2: 'Copy the code and paste it here within 10 minutes.', pasted: 'Code from Kaggle', confirm: 'Done',
         account: 'Account', signOut: 'Disconnect', signOutSure: 'Disconnect Kaggle? Runs under way go on, but you will see them here only after signing in again.',
         gpu: 'Graphics card (GPU)', tpu: 'TPU accelerator', cpu: 'Processor', left: 'left:', of: 'of', h: 'h', resets: 'Renews', noQuota: 'Kaggle did not say how many hours are left.',
         create: 'New run', empty: 'No runs yet.', title: 'Name', titleEg: 'Model training, variant 2', code: 'Python code', openFile: 'Open .py or .ipynb', sample: 'Insert an example',
@@ -62,7 +62,7 @@ const TEXT = {
         hint: 'Код Kaggle серверлерінде сіздің аккаунтыңызбен орындалады және тегін сағаттарыңызды жұмсайды. Нәтижені арнаға жібергенше, тізімді тек сіз көресіз.',
         connect: 'Kaggle қосу', again: 'Қайта кіру', connectHint: 'Kaggle сайтында өз аккаунтыңызбен кіресіз. Сервис құпиясөзді көрмейді.',
         access: 'Kaggle аккаунтқа тек толық рұқсат береді. Сервис оны осы терезедегі іске қосулар мен олардың нәтижелері үшін ғана қолданады. Рұқсат серверде шифрланып сақталады.',
-        terms: 'Kaggle шарттары бойынша оны тек өзіңіз үшін және коммерциялық емес мақсатта қолдануға болады.', openSignIn: 'Kaggle кіру бетін ашу', waiting: 'Кіруді күтудемін. Содан кейін қосылым осы жерде бір минут ішінде көрінеді.',
+        terms: 'Kaggle шарттары бойынша оны тек өзіңіз үшін және коммерциялық емес мақсатта қолдануға болады.', openSignIn: 'Kaggle кіру бетін ашу', step1: 'Кіру бетін ашып, кіріңіз және рұқсат беріңіз. Kaggle код көрсетеді.', step2: 'Кодты көшіріп, 10 минут ішінде осы жерге қойыңыз.', pasted: 'Kaggle сайтындағы код', confirm: 'Дайын',
         account: 'Аккаунт', signOut: 'Ажырату', signOutSure: 'Kaggle ажыратылсын ба? Жүріп жатқан есептеулер жалғасады, бірақ оларды мұнда қайта кіргеннен кейін ғана көресіз.',
         gpu: 'Бейнекарта (GPU)', tpu: 'TPU үдеткіші', cpu: 'Процессор', left: 'қалды:', of: '/', h: 'сағ', resets: 'Жаңарады', noQuota: 'Kaggle қалған сағат санын хабарламады.',
         create: 'Жаңа іске қосу', empty: 'Әзірге іске қосулар жоқ.', title: 'Атауы', titleEg: 'Модельді оқыту, 2-нұсқа', code: 'Python коды', openFile: '.py немесе .ipynb ашу', sample: 'Мысал қою',
@@ -202,7 +202,8 @@ const KaggleRuns: React.FC<Props> = ({ board, settings, channel, onClose }) => {
     const [openId, setOpenId] = useState<string | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [dirty, setDirty] = useState(false);
-    const [signIn, setSignIn] = useState('');
+    const [signIn, setSignIn] = useState<SignIn | null>(null);
+    const [pasted, setPasted] = useState('');
     const [picked, setPicked] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -224,19 +225,11 @@ const KaggleRuns: React.FC<Props> = ({ board, settings, channel, onClose }) => {
         const next = await kaggleStatus();
         if (!alive.current) return;
         setStatus(next);
-        if (next.connected) { setSignIn(''); setError(''); }
     }, []);
     useEffect(() => {
         loadStatus().catch(fail);
         listRuns(boardId).then(list => { if (alive.current) setRuns(list); }).catch(fail);
     }, [boardId, loadStatus, fail]);
-
-    // Signing in happens in another window, and the server's store may take up to a minute to show it.
-    useEffect(() => {
-        if (!signIn) return;
-        const timer = setInterval(() => loadStatus().catch(() => { }), 8000);
-        return () => clearInterval(timer);
-    }, [signIn, loadStatus]);
 
     const check = useCallback(async (id: string) => {
         const { run, output } = await checkRun(boardId, id);
@@ -266,7 +259,16 @@ const KaggleRuns: React.FC<Props> = ({ board, settings, channel, onClose }) => {
     const mayLeave = async () => !dirty || await confirm({ message: t.leave, confirmLabel: t.leaveYes, danger: true });
     const compose = (from: Draft) => { show(null); setDraft(from); };
 
-    const connect = () => act(async () => setSignIn(await signInToKaggle()));
+    const connect = () => act(async () => { setPasted(''); setSignIn(await signInToKaggle()); });
+    const finish = () => act(async () => {
+        try {
+            const next = await confirmSignIn(signIn!.attempt, pasted);
+            if (alive.current) { setStatus(next); setSignIn(null); setPasted(''); }
+        } catch (e) {
+            if (e instanceof NewAttempt && alive.current) { setSignIn(null); setPasted(''); }
+            throw e;
+        }
+    });
     const disconnect = async () => {
         if (!(await confirm({ message: t.signOutSure, confirmLabel: t.signOut, danger: true }))) return;
         act(async () => { await signOutOfKaggle(); setStatus({ connected: false }); setOutputs({}); });
@@ -333,13 +335,18 @@ const KaggleRuns: React.FC<Props> = ({ board, settings, channel, onClose }) => {
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 space-y-4">
                     {!status && !error && <p className="text-slate-500">{t.loading}</p>}
-                    {status && !connected && (
+                    {status && (!connected || signIn) && (
                         <div className="border border-slate-700 rounded-xl p-4 space-y-3">
                             <p>{t.connectHint}</p>
                             <p className="text-xs text-slate-400 leading-relaxed">{t.access} {t.terms}</p>
                             {signIn ? <>
-                                <p role="status" className="text-xs text-cyan-300">{t.waiting}</p>
-                                <a href={signIn} target="_blank" rel="noopener noreferrer" className={`${plain} inline-block text-xs`}>{t.openSignIn}</a>
+                                <p className="text-xs">1. {t.step1}</p>
+                                <a href={signIn.url} target="_blank" rel="noopener noreferrer" className={`${main} inline-block text-xs`}>{t.openSignIn}</a>
+                                <p className="text-xs">2. {t.step2}</p>
+                                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); finish(); }}>
+                                    <input className={`${field} min-w-0`} value={pasted} onChange={e => setPasted(e.target.value)} aria-label={t.pasted} placeholder={t.pasted} autoComplete="off" spellCheck={false} />
+                                    <button disabled={busy || !pasted.trim()} className={`${main} text-xs`}>{t.confirm}</button>
+                                </form>
                             </> : <button onClick={connect} disabled={busy} className={`${main} text-xs`}>{t.connect}</button>}
                         </div>
                     )}
