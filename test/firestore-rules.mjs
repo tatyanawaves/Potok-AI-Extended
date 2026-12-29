@@ -145,7 +145,10 @@ try {
     const pending = pathInBoard('tasks', 'pending');
     await setDoc(pending, { startedBy: 'owner', status: 'unconfirmed', channelId: 'general' });
     const task = pathInBoard('tasks', 'target');
-    await setDoc(task, { startedBy: 'owner', status: 'running', channelId: 'general' });
+    await setDoc(task, { startedBy: 'owner', status: 'running', channelId: 'general', updatedAt: Date.now() });
+    // Its server died long ago: it must not hold the deletion up.
+    const deadTask = pathInBoard('tasks', 'dead');
+    await setDoc(deadTask, { startedBy: 'owner', status: 'running', channelId: 'general', updatedAt: Date.now() - 3_600_000 });
     const otherTask = pathInBoard('tasks', 'other');
     await setDoc(otherTask, { startedBy: 'owner', status: 'done', channelId: 'other' });
     const fileMessage = pathInBoard('channels', 'general', 'messages', 'file');
@@ -178,7 +181,7 @@ try {
     await denied(send(reader, 'reader', 'human'));
     await purgeBoardData(owner, fixture, 'general', removeFiles, sweep);
     assert.deepEqual([...objects], [sibling]);
-    for (const ref of [channel, summary, note, task, fileMessage, schedule, draft]) assert.equal((await getDoc(ref)).exists(), false);
+    for (const ref of [channel, summary, note, task, deadTask, fileMessage, schedule, draft]) assert.equal((await getDoc(ref)).exists(), false);
     for (const ref of [other, otherSummary, otherNote, otherTask, sharedNote, knowledge, chunk]) assert.equal((await getDoc(ref)).exists(), true);
 
     // Exercise more than one deletion page on the whole-board path.

@@ -58,13 +58,14 @@ import LiveReplies from './boards/LiveReplies';
 import CodeSaveDialog from './CodeSaveDialog';
 import ToolAdvisor from './ToolAdvisor';
 import { Hint } from './Learning';
+import { isGone } from '../services/taskWatch';
 import { cloudBrowserUrl, connectedMcpUrl, startOAuthConnection, OAUTH_PRESETS, kaggleToolsUrl, sandboxUrl, cloudRunUrl } from '../services/connectors';
 import { toFile, CodeFile } from '../services/codeSave';
 import { parseTerminalCommand, runnableBlocks, RunRequest } from '../services/terminal';
 import { runInSandbox } from '../services/sandboxRun';
 import {
     serverTasksAvailable,
-    isActive, isLocalUrl, STALE_AFTER_MS
+    isActive, isLocalUrl
 } from '../services/serverTasks';
 import {
     isPipedreamConfigured, listConnectedAccounts, toolServerUrlFor, ConnectedAccount
@@ -182,6 +183,8 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     const [clonable, setClonable] = useState<Array<Record<string, any>>>([]);
     const [selectedClone, setSelectedClone] = useState<Record<string, any> | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    /** The dialog opened last: an action still running from an earlier one must not close it or write an error in it. */
+    const dialog = useRef<symbol | null>(null);
 
     // Bot-to-bot discussion: who takes part, what for, and how long it runs.
     const [discussionBots, setDiscussionBots] = useState<string[]>([]);
@@ -325,6 +328,8 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             onProRequired();
             return;
         }
+        dialog.current = Symbol();
+        setIsSubmitting(false);
         setModalInput('');
         setPeopleSearch('');
         setPeople([]);
@@ -370,6 +375,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
 
     const closeModal = () => {
         setModal(null);
+        setIsSubmitting(false);
         setModalInput('');
         setBotPrompt('');
         setBotToolUrl('');
@@ -756,6 +762,8 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
     /** Runs the action behind the currently open modal. */
     const handleModalSubmit = async () => {
         if (!modal || isSubmitting) return;
+        const opened = dialog.current;
+        const isLatest = () => dialog.current === opened;
 
         setIsSubmitting(true);
         setError(null);
@@ -792,11 +800,11 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
             } else if (modal.kind === 'deleteChannel') {
                 await handleDeleteChannel(modal.channelId);
             }
-            closeModal();
+            if (isLatest()) closeModal();
         } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
+            if (isLatest()) setError(e instanceof Error ? e.message : String(e));
         } finally {
-            setIsSubmitting(false);
+            if (isLatest()) setIsSubmitting(false);
         }
     };
 
@@ -1376,7 +1384,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                     .filter(task => task.channelId === activeChannelId
                                         && (isActive(task) || Date.now() - (task.updatedAt || 0) < 10 * 60_000))
                                     .map(task => {
-                                        const stale = isActive(task) && Date.now() - (task.updatedAt || 0) > STALE_AFTER_MS;
+                                        const stale = isActive(task) && isGone(task);
                                         return (
                                             <div key={task.id} className="flex items-center justify-between pl-11 pr-2 py-2 gap-3">
                                                 <div className="min-w-0 flex-1">
@@ -1393,7 +1401,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                                                                 : task.phase === 'checking' ? (t.orchChecking || 'проверка…')
                                                                                     : task.phase === 'finishing' ? (t.orchFinishing || 'итог…')
                                                                                         : `${t.step || 'шаг'} ${task.step}/${task.totalSteps} · ${task.bot || ''}`}
-                                                            {task.cancelRequested && isActive(task) ? ` · ${t.stopping || 'останавливается'}` : ''}
+                                                            {task.cancelRequested && isActive(task) && !stale ? ` · ${t.stopping || 'останавливается'}` : ''}
                                                         </span>
                                                     </div>
                                                     {isActive(task) && (
@@ -1402,7 +1410,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                                         </div>
                                                     )}
                                                 </div>
-                                                {isActive(task) && !task.cancelRequested && (
+                                                {isActive(task) && (!task.cancelRequested || stale) && (
                                                     <button
                                                         onClick={() => cancelTask(task.id).catch(e => setError(e instanceof Error ? e.message : String(e)))}
                                                         className="shrink-0 px-2.5 py-1 rounded-md border border-rose-500/30 bg-rose-950/20 text-rose-300 text-[10px] font-mono uppercase tracking-wider hover:bg-rose-900/30 transition-colors"

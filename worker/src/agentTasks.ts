@@ -20,6 +20,7 @@ import type { AISettings, BoardMember } from '../../types';
 import { isBot, parseMentions } from '../../services/mentions';
 import { McpClient, sameHttpOrigin } from '../../services/mcp';
 import { MAX_ORCHESTRATED_STEPS } from '../../services/orchestratorCore';
+import { isGone } from '../../services/taskWatch';
 import type { TaskContext } from '../../services/runtime/orchestrate';
 import { FirestoreRest, TokenSource, restAgentStore, hasPro, type FirestoreConfig } from './firestoreRest';
 import { fileReaders, usageHooksFor } from './runtimeParts';
@@ -28,7 +29,7 @@ import { seal, open } from './taskCrypto';
 
 /** The Workflow binding, typed structurally so tests need no Cloudflare globals. */
 export interface TaskWorkflowBinding {
-    get(id: string): Promise<{ status(): Promise<{ status: string }> }>;
+    get(id: string): Promise<{ status(): Promise<{ status: string }>; terminate?(): Promise<void> }>;
     create(options: {
         id?: string;
         params?: TaskParams;
@@ -321,7 +322,8 @@ export const handleTaskStart = async (
 /**
  * Asks a task to stop. It finishes the wave in progress, then posts its
  * report marked as stopped — cutting a bot off mid-answer would lose the work
- * already paid for.
+ * already paid for. One whose run is gone cannot answer, so it is marked as
+ * stopped here.
  */
 export const handleTaskCancel = async (
     request: Request, env: TaskEnv, _uid: string, idToken: string, json: Json
@@ -331,6 +333,18 @@ export const handleTaskCancel = async (
         return json({ error: 'boardId and taskId are required' }, 400);
     }
     const asCaller = new FirestoreRest(firestoreConfig(env), fixedToken(idToken));
-    await asCaller.update(taskPath(body.boardId, body.taskId), { cancelRequested: true });
+    const path = taskPath(body.boardId, body.taskId);
+    const record = await asCaller.get(path);
+    if (record && ['queued', 'running'].includes(record.data.status) && isGone(record.data)) {
+        // Only the person who started it may write this; for anyone else it stays a request.
+        const closed = await asCaller.update(path, { status: 'stopped', phase: 'done', cancelRequested: true, updatedAt: Date.now() },
+            `currentDocument.updateTime=${record.updateTime}`).catch(() => false);
+        if (closed) {
+            // In case it is only stuck: it must not come back to life. Mostly there is nothing left to end.
+            await env.AGENT_TASKS?.get(body.taskId).then(run => run.terminate?.()).catch(() => undefined);
+            return json({ ok: true }, 200);
+        }
+    }
+    await asCaller.update(path, { cancelRequested: true });
     return json({ ok: true }, 200);
 };

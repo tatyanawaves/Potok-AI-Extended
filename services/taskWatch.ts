@@ -12,6 +12,13 @@ export interface WatchedTask {
     error?: string;
 }
 
+/** A task that has said nothing for this long is probably gone. */
+export const STALE_AFTER_MS = 20 * 60_000;
+
+/** An unfinished task no server is working on any more. One that paused on purpose is not late until its wake-up has passed. */
+export const isGone = (task: { updatedAt?: number, waitUntil?: number }, now = Date.now()): boolean =>
+    now - Math.max(task.updatedAt || 0, task.waitUntil || 0) > STALE_AFTER_MS;
+
 const ACTIVE = new Set(['queued', 'running']);
 
 /**

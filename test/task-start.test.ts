@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { handleTaskStart, postTaskBrief, type TaskEnv, type TaskParams } from '../worker/src/agentTasks';
+import { handleTaskCancel, handleTaskStart, postTaskBrief, type TaskEnv, type TaskParams } from '../worker/src/agentTasks';
 import { FirestoreRest, TokenSource } from '../worker/src/firestoreRest';
 
 afterEach(() => vi.restoreAllMocks());
@@ -94,5 +94,38 @@ describe('server task launch', () => {
         const messages = [...docs.entries()].filter(([path]) => path.includes('/messages/'));
         expect(messages).toHaveLength(1);
         expect(messages[0][1].data.mentions).toEqual(['Bot']);
+    });
+});
+
+describe('stopping a server task', () => {
+    const setUp = (task: Record<string, unknown>) => {
+        const { docs, write } = fixture();
+        write('boards/b/tasks/t', { status: 'running', startedBy: 'user', ...task });
+        const terminate = vi.fn(async () => undefined);
+        const env = { FIREBASE_PROJECT_ID: 'demo-potok', FIREBASE_WEB_API_KEY: 'fixture',
+            AGENT_TASKS: { create: vi.fn(), get: async () => ({ status: async () => ({ status: 'running' }), terminate }) } } as unknown as TaskEnv;
+        const stop = () => handleTaskCancel(new Request('http://localhost/tasks/cancel', { method: 'POST', body: JSON.stringify({ boardId: 'b', taskId: 't' }) }),
+            env, 'user', 'fixture', (body, status) => Response.json(body, { status }));
+        return { stop, terminate, saved: () => docs.get('boards/b/tasks/t')!.data };
+    };
+
+    it('asks a live one, which stops by itself after its wave', async () => {
+        const { stop, terminate, saved } = setUp({ updatedAt: Date.now() });
+        expect((await stop()).status).toBe(200);
+        expect(saved()).toMatchObject({ status: 'running', cancelRequested: true });
+        expect(terminate).not.toHaveBeenCalled();
+    });
+
+    it('closes one that went silent, even if a stop was asked for before', async () => {
+        const { stop, terminate, saved } = setUp({ updatedAt: Date.now() - 3_600_000, cancelRequested: true });
+        expect((await stop()).status).toBe(200);
+        expect(saved()).toMatchObject({ status: 'stopped', phase: 'done' });
+        expect(terminate).toHaveBeenCalledOnce();
+    });
+
+    it('leaves a finished one as it is', async () => {
+        const { stop, saved } = setUp({ status: 'done', updatedAt: 1 });
+        await stop();
+        expect(saved().status).toBe('done');
     });
 });

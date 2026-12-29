@@ -5,6 +5,7 @@ import {
 import type { DocumentReference, Firestore, Query, QueryDocumentSnapshot } from 'firebase/firestore';
 import type { MessageAttachment } from '../types';
 import { filesOf } from './retentionCore.ts';
+import { isGone } from './taskWatch.ts';
 import { say } from './uiMessages.ts';
 
 const PAGE_SIZE = 40;
@@ -46,7 +47,8 @@ async function stopTasks(tasks: Query) {
             for (const row of page.docs) {
                 const task = row.data();
                 if (task.status !== 'running' && task.status !== 'queued') continue;
-                active = true;
+                // One whose server died will never report that it stopped: waiting for it made the board impossible to delete.
+                if (!isGone(task)) active = true;
                 if (!task.cancelRequested) {
                     batch.update(row.ref, { cancelRequested: true });
                     requested = true;

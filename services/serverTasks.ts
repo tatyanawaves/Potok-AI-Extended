@@ -46,9 +46,6 @@ export interface ServerTask {
 
 export const isActive = (task: ServerTask) => task.status === 'queued' || task.status === 'running';
 
-/** A task that has said nothing for this long is probably gone. */
-export const STALE_AFTER_MS = 20 * 60_000;
-
 export const subscribeToTasks = (boardId: string, callback: (tasks: ServerTask[], cached?: boolean) => void,
     failed: (revoked: boolean) => void = () => callback([])) =>
     onSnapshot(
