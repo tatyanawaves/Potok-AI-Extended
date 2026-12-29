@@ -112,6 +112,23 @@ describe('parseFinal', () => {
     });
 });
 
+describe('a report whose JSON is not quite JSON', () => {
+    const log = [{ stepId: 1, bot: 'Analyst', instruction: 'go', result: 'the data', ok: true }];
+    it('reads real line breaks, LaTeX and code blocks inside the answer', () => {
+        const raw = '{"answer": "Строка\n\tещё $\\alpha$ \\(x\\) \\"да\\"", "progress": 80, "criteria": [{"met": true}]}'.replace(/\\\\/g, '\\');
+        expect(parseFinal(raw, plan, null, log)).toMatchObject({ progress: 80, answer: 'Строка\n\tещё $\\alpha$ \\(x\\) "да"' });
+        expect(parseFinal('{"answer": "```py\nprint(1)\n```", "progress": 70}', plan, null, log).progress).toBe(70);
+    });
+    it('says there is no score instead of 0%', () => {
+        const report = parseFinal('no json', plan, parseEvaluation('nor here', plan, roster), log);
+        expect(report.progress).toBeNull();
+        const text = renderReport(report);
+        expect(text).toContain('Степень выполнения: не оценено');
+        expect(text).not.toMatch(/✗|0%/);
+        expect(parseFinal('{"answer":"A","progress":0}', plan, null, log).progress).toBe(0);
+    });
+});
+
 describe('reporting', () => {
     it('shows the degree of completion and a checklist', () => {
         const text = renderReport({ answer: 'Done', progress: 90, criteria: [{ text: 'a', met: true }, { text: 'b', met: false }] });
@@ -121,7 +138,7 @@ describe('reporting', () => {
     });
 
     it('bounds the cost: plan + steps × (turn + check) + final', () => {
-        expect(estimateOrchestrationRequests(4, 5)).toBe(1 + 4 * 6 + 1);
+        expect(estimateOrchestrationRequests(4, 5)).toBe(1 + 4 * 6 + 2);
     });
 
     it('speaks English when the task is in English', () => {

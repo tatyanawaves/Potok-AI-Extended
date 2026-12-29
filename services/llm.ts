@@ -1,3 +1,4 @@
+import { parseLoose } from './looseJson';
 import type { ContentPart } from './vision';
 import { AISettings, TokenUsage } from '../types';
 import { usageFrom } from './usage';
@@ -641,18 +642,7 @@ export const completeText = async (
  * Models wrap JSON in prose or code fences often enough, even when asked not
  * to, that a strict JSON.parse would fail a large share of calls.
  */
-export const extractJson = <T = any>(text: string | null | undefined): T | null => {
-    if (!text) return null;
-    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-    const candidate = fenced ? fenced[1] : text;
-    const match = candidate.match(/\{[\s\S]*\}/);
-    if (!match) return null;
-    try {
-        return JSON.parse(match[0]) as T;
-    } catch {
-        return null;
-    }
-};
+export const extractJson = <T = any>(text: string | null | undefined): T | null => parseLoose<T>(text);
 
 /**
  * Carries settings saved when Groq and Gemini were separate providers over to

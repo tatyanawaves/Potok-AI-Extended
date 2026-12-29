@@ -45,6 +45,6 @@ export const finishedText = (task: WatchedTask, language: string): string => {
         kk: { done: 'Тапсырма дайын', failed: 'Тапсырма орындалмады', stopped: 'Тапсырма тоқтатылды' }
     }[language as 'ru' | 'en' | 'kk'] || { done: 'Задача готова', failed: 'Задача не удалась', stopped: 'Задача остановлена' };
     const head = task.status === 'done' ? words.done : task.status === 'failed' ? words.failed : words.stopped;
-    const tail = task.status === 'done' && task.progress !== undefined ? ` · ${task.progress}%` : '';
+    const tail = task.status === 'done' && task.progress != null ? ` · ${task.progress}%` : '';
     return `${head}${tail}: ${name}`;
 };

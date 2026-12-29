@@ -13,6 +13,7 @@
  * task needs and ends with an explicit, scored answer.
  */
 
+import { parseLoose } from './looseJson';
 import { untrusted } from './untrusted';
 
 export interface RosterEntry {
@@ -57,6 +58,8 @@ export interface Evaluation {
     criteriaMet: boolean[];
     next?: StepRequest;
     reason: string;
+    /** The check's answer could not be read: its zeros are not a score. */
+    unread?: boolean;
 }
 
 export interface StepLog {
@@ -69,7 +72,8 @@ export interface StepLog {
 
 export interface FinalReport {
     answer: string;
-    progress: number;
+    /** 0–100, or null when no score could be had. */
+    progress: number | null;
     criteria: Array<{ text: string, met: boolean }>;
 }
 
@@ -79,13 +83,7 @@ export const MAX_PARALLEL_STEPS = 3;
 
 const clip = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 
-const parseObject = (raw: string | null | undefined): any => {
-    if (!raw) return null;
-    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-    const match = (fenced ? fenced[1] : raw).match(/\{[\s\S]*\}/);
-    if (!match) return null;
-    try { return JSON.parse(match[0]); } catch { return null; }
-};
+const parseObject = (raw: string | null | undefined): any => parseLoose(raw);
 
 const clampPercent = (value: unknown): number => {
     const n = Number(value);
@@ -236,7 +234,7 @@ Respond ONLY in JSON: {"progress": 0, "criteria_met": [true], "done": false, "ne
 
 export const parseEvaluation = (raw: string | null, plan: Plan, roster: RosterEntry[]): Evaluation => {
     const data = parseObject(raw);
-    if (!data) return { progress: 0, done: false, criteriaMet: plan.criteria.map(() => false), reason: 'нет оценки' };
+    if (!data) return { progress: 0, done: false, criteriaMet: plan.criteria.map(() => false), reason: 'нет оценки', unread: true };
 
     const met: boolean[] = plan.criteria.map((_, i) => Boolean(Array.isArray(data.criteria_met) && data.criteria_met[i]));
     const nextBot = matchBot(data.next?.bot, roster);
@@ -268,9 +266,9 @@ Respond ONLY in JSON: {"answer": "...", "progress": 0, "criteria": [{"text": "..
 
 /** The orchestrator's own words in its messages: English for 'en', Russian otherwise. */
 const LABELS = {
-    ru: { name: 'Оркестратор', result: 'Итог', noResult: 'Итог не получен.', progress: 'Степень выполнения', plan: 'План', criteria: 'Критерии', after: 'после', now: 'сразу', stopped: '(остановлено до завершения)', wait: (s: number) => `Жду ${s} с`,
+    ru: { name: 'Оркестратор', result: 'Итог', noResult: 'Итог не получен.', noScore: 'не оценено, проверьте сами', progress: 'Степень выполнения', plan: 'План', criteria: 'Критерии', after: 'после', now: 'сразу', stopped: '(остановлено до завершения)', wait: (s: number) => `Жду ${s} с`,
         note: (task: string, answer: string, progress: number) => `Задача «${task}»: ${answer} (выполнено на ${progress}%)` },
-    en: { name: 'Orchestrator', result: 'Result', noResult: 'No result.', progress: 'How complete', plan: 'Plan', criteria: 'Criteria', after: 'after', now: 'now', stopped: '(stopped before the end)', wait: (s: number) => `Waiting ${s} s`,
+    en: { name: 'Orchestrator', result: 'Result', noResult: 'No result.', noScore: 'not scored, check it yourself', progress: 'How complete', plan: 'Plan', criteria: 'Criteria', after: 'after', now: 'now', stopped: '(stopped before the end)', wait: (s: number) => `Waiting ${s} s`,
         note: (task: string, answer: string, progress: number) => `Task “${task}”: ${answer} (${progress}% done)` }
 };
 export const orchestratorLabels = (language?: string) => language === 'en' ? LABELS.en : LABELS.ru;
@@ -286,14 +284,14 @@ export const parseFinal = (raw: string | null, plan: Plan, fallback: Evaluation 
 
     return {
         answer: String(data?.answer || '').trim() || lastGood || orchestratorLabels(language).noResult,
-        progress: data && data.progress !== undefined ? clampPercent(data.progress) : (fallback?.progress ?? 0),
+        progress: data && data.progress !== undefined ? clampPercent(data.progress) : (fallback && !fallback.unread ? fallback.progress : null),
         criteria
     };
 };
 
-/** The most model requests an orchestrated run can make, shown before it starts. */
+/** The most model requests an orchestrated run can make, shown before it starts. The last two: the report, and its score if that was unreadable. */
 export const estimateOrchestrationRequests = (maxSteps: number, requestsPerTurn: number): number =>
-    1 + maxSteps * (requestsPerTurn + 1) + 1;
+    1 + maxSteps * (requestsPerTurn + 1) + 2;
 
 /** Progress of a run, as shown in the channel and stored for server tasks. */
 export interface OrchestrationProgress {
@@ -309,8 +307,8 @@ export const renderReport = (report: FinalReport, language?: string): string => 
     `✅ ${orchestratorLabels(language).result}`,
     report.answer,
     '',
-    `${orchestratorLabels(language).progress}: ${report.progress}%`,
-    ...report.criteria.map(c => `${c.met ? '✓' : '✗'} ${c.text}`)
+    `${orchestratorLabels(language).progress}: ${report.progress === null ? orchestratorLabels(language).noScore : `${report.progress}%`}`,
+    ...report.criteria.map(c => `${report.progress === null ? '•' : c.met ? '✓' : '✗'} ${c.text}`)
 ].join('\n');
 
 export const renderPlan = (plan: Plan, language?: string): string => {

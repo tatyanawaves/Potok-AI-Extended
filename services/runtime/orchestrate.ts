@@ -195,9 +195,10 @@ export const iterate = async (
             // Room for the JSON and a redirect instruction; reasoning models
             // spend part of the budget before answering, and a cut-off JSON
             // meant no check at all.
-            temperature: 0.1, json: true, maxTokens: 900, model: bookkeeping(ctx.settings)
+            temperature: 0.1, json: true, maxTokens: 2000, reasoning: 'low', model: bookkeeping(ctx.settings)
         }, ctx.settings);
         const evaluation = parseEvaluation(checked.content, next.plan, next.roster);
+        if (evaluation.unread) return next;
         next = { ...next, evaluation };
 
         if (evaluation.done) return { ...next, finished: true };
@@ -210,15 +211,18 @@ export const iterate = async (
 };
 
 export const finishRun = async (ctx: TaskContext, state: RunState): Promise<FinalReport> => {
-    let report: FinalReport;
-    try {
-        const final = await complete({
-            messages: [{ role: 'user', content: finalPrompt(state.plan, state.log) }],
-            temperature: 0.3, json: true, maxTokens: 4000, model: bookkeeping(ctx.settings)
-        }, ctx.settings);
-        report = parseFinal(final.content, state.plan, state.evaluation, state.log, ctx.settings.language);
-    } catch {
-        report = parseFinal(null, state.plan, state.evaluation, state.log, ctx.settings.language);
+    const ask = (content: string, temperature: number, maxTokens: number) => complete({
+        messages: [{ role: 'user', content }],
+        temperature, json: true, maxTokens, reasoning: 'low', model: bookkeeping(ctx.settings)
+    }, ctx.settings).then(answer => answer.content).catch(() => null);
+
+    const final = await ask(finalPrompt(state.plan, state.log), 0.3, 6000);
+    let report = parseFinal(final, state.plan, null, state.log, ctx.settings.language);
+    if (report.progress === null && state.log.length && !state.stopped) {
+        // The report could not be read. The last check was made before the last
+        // steps, so its score is old; a score alone is a shorter, surer answer.
+        const checked = parseEvaluation(await ask(evaluationPrompt(state.plan, state.log, [], state.roster), 0.1, 2000), state.plan, state.roster);
+        report = parseFinal(final, state.plan, checked, state.log, ctx.settings.language);
     }
 
     const labels = orchestratorLabels(ctx.settings.language);
@@ -226,7 +230,7 @@ export const finishRun = async (ctx: TaskContext, state: RunState): Promise<Fina
 
     // The outcome is worth knowing later, in this channel or another one. A
     // failure is not: "the plan was not found" came back as a fact in later runs.
-    if (report.progress >= 50) await fileNote(ctx.store, ctx.settings, ctx.boardId, {
+    if (report.progress !== null && report.progress >= 50) await fileNote(ctx.store, ctx.settings, ctx.boardId, {
         text: labels.note(ctx.task.slice(0, 120), report.answer.slice(0, 300), report.progress),
         author: 'orchestrator',
         channelId: ctx.channelId

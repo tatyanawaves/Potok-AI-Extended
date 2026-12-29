@@ -1393,7 +1393,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                                         <span className="truncate" title={task.task}>
                                                             🛰 {t.onServer || 'сервер'} ·{' '}
                                                             {task.status === 'unconfirmed' ? t.taskUnconfirmed : stale ? (t.taskStale || 'нет вестей больше 20 минут')
-                                                                : task.status === 'done' ? `${t.taskDone || 'готово'} · ${task.progress}%`
+                                                                : task.status === 'done' ? `${t.taskDone || 'готово'}${task.progress != null ? ` · ${task.progress}%` : ''}`
                                                                     : task.status === 'stopped' ? (t.taskStopped || 'остановлено')
                                                                         : task.status === 'failed' ? `${t.taskFailed || 'ошибка'}: ${task.error || ''}`
                                                                             : task.phase === 'waiting' ? `${t.taskWaiting || 'пауза до'} ${new Date(task.waitUntil || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`

@@ -154,6 +154,15 @@ describe('tools offered to a bot', () => {
         fakeModel([{ content: '{"answer":"Плана нет","progress":0}' }]);
         await finishRun(ctx, state);
         expect(notes).toEqual([]);
+        // An unreadable report is scored by a second, shorter question.
+        const log = [{ stepId: 1, bot: 'Worker', instruction: 'i', result: 'Три слабости', ok: true }];
+        const again = fakeModel([{ content: 'не JSON' }, { content: '{"progress":100,"criteria_met":[true]}' }]);
+        expect(await finishRun(ctx, { ...state, log })).toMatchObject({ answer: 'Три слабости', progress: 100 });
+        expect(again).toHaveLength(2);
+        notes.length = 0;
+        fakeModel([{ content: 'не JSON' }]);
+        expect((await finishRun(ctx, { ...state, log })).progress).toBeNull();
+        expect(notes).toEqual([]);
         fakeModel([{ content: '{"answer":"Готово","progress":90}' }]);
         await finishRun(ctx, state);
         expect(notes).toHaveLength(1);
