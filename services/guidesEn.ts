@@ -365,7 +365,8 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
             '“New run”: paste the code or open a .py or .ipynb file, choose what to run it on and the time after which it stops by itself.',
             'Files you will need later should be saved from the code into /kaggle/working.',
             'You can close the window. When you come back you will see the state, the log and the files.',
-            '“Send to the channel” shows the members the code, the log and the files you ticked.'
+            '“Send to the channel” shows the members the code, the log and the files you ticked.',
+            'To let a bot suggest runs, add the “🧮 Kaggle” tool in the bot’s settings. Before every run you see the whole code and press Allow or Deny.'
         ],
         links: [
             { label: 'Kaggle: sign up', url: 'https://www.kaggle.com/account/login' },
@@ -374,9 +375,10 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
         notes: [
             'Kaggle’s terms allow only personal, non-commercial use.',
             'The code goes to Kaggle and is kept there as a private notebook. Do not send confidential data.',
-            'Kaggle offers only full access to an account. The service uses it solely for runs from this window. You can disconnect in the same window.',
+            'Kaggle offers only full access to an account. The service uses it solely for runs from this window and those you allowed a bot. You can disconnect in the same window.',
             'Kaggle may ask you to confirm a phone number for a graphics card or internet access. One run lasts up to 12 hours, 9 on a TPU.',
-            'To stop a run early, use its Kaggle page. There is no notification when it is ready.'
+            'To stop a run early, use its Kaggle page. There is no notification when it is ready.',
+            'A bot runs on the Kaggle of whoever asked it, and sees only runs started by bots. It reads a result when asked to, and everyone in the channel sees its answer.'
         ]
     },
     'computer': {

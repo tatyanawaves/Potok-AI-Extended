@@ -20,6 +20,9 @@ import { tell } from './messages';
  * narrower), so this file reaches only for the few tools below, and only for
  * notebooks it started itself.
  *
+ * Bots reach it through POST /tools/kaggle (kaggleTools): they start runs only
+ * after the person's yes (services/runtime/turn) and see only such runs.
+ *
  * The list is kept in KV per person and board: colleagues see a result once
  * its owner puts it into a channel, not before.
  */
@@ -27,8 +30,9 @@ import { tell } from './messages';
 import { seal, open } from './taskCrypto';
 import { accessToken, beginSignIn, completeSignIn, disconnectServer, takePending, secretOf, signedInAs, type OAuthEnv } from './oauthConnect';
 import { BOARD_ID } from './sandbox';
+import type { ServerTool } from './mcpServer';
 import {
-    MAX_CODE, MAX_DATASETS, MAX_OUTPUT_BYTES, MAX_RUNS, datasetOf, isOver, logText, maxMinutes, quotaOf, stateOf,
+    KAGGLE_RUN, MAX_BOT_CODE, MAX_CODE, MAX_DATASETS, askedRun, MAX_OUTPUT_BYTES, MAX_RUNS, datasetOf, isOver, logText, maxMinutes, quotaOf, stateOf,
     type KaggleRun, type KaggleStatus, type Machine, type RunOutput
 } from '../../services/kaggleCore';
 
@@ -151,7 +155,7 @@ const wanted = (raw: any) => {
     };
 };
 
-const start = async (env: OAuthEnv, uid: string, board: string, raw: unknown): Promise<KaggleRun | null> => {
+const start = async (env: OAuthEnv, uid: string, board: string, raw: unknown, byBot = false): Promise<KaggleRun | null> => {
     const run = wanted(raw);
     if (!run) return null;
     const runs = await readRuns(env, uid, board);
@@ -188,7 +192,7 @@ const start = async (env: OAuthEnv, uid: string, board: string, raw: unknown): P
     const missing = Array.isArray(saved.invalid_dataset_sources) ? saved.invalid_dataset_sources.map(String) : [];
     const record: KaggleRun = {
         ...rest, title: rest.title || name, ref, url: `https://www.kaggle.com/code/${ref}`,
-        startedAt: Date.now(), state: 'queued', ...(missing.length ? { missing } : {})
+        startedAt: Date.now(), state: 'queued', ...(byBot ? { byBot } : {}), ...(missing.length ? { missing } : {})
     };
     await writeRuns(env, uid, board, [record, ...runs]);
     return record;
@@ -255,6 +259,78 @@ const file = async (env: OAuthEnv, uid: string, run: KaggleRun, name: string, co
     return new Response(new Blob(parts as any[]), {
         status: 200, headers: { ...cors, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' }
     });
+};
+
+/** The end of a log says the most, and a tool's answer is cut at 6000 characters. */
+const BOT_LOG = 4500;
+
+const describe = (run: KaggleRun): string =>
+    `${run.id} · "${run.title}" · ${run.state} · ${run.machine} · started ${new Date(run.startedAt).toISOString()} · ${run.url}`;
+
+/** What a bot may do on the account of the person it answers. */
+export const kaggleTools = (env: OAuthEnv, uid: string, board: string): ServerTool[] => {
+    const connected = async <T>(work: () => Promise<T>): Promise<T> => {
+        if (!env.CONNECTOR_TOKENS || !secretOf(env)) throw new Error(tell().notEnabled);
+        try { return await work(); } catch (error) {
+            throw error instanceof SignInNeeded ? new Error(tell().kaggleConnectFirst) : error;
+        }
+    };
+    return [
+        {
+            name: KAGGLE_RUN,
+            description: `Run Python on Kaggle, on the account and free weekly hours of the person you are answering: for heavy work such as training a model or a large simulation, on a CPU, GPU or TPU. They see the whole code and must approve every run. The script runs from start to end with no input. Print what you will need to read later, save files to /kaggle/working; datasets appear under /kaggle/input. It takes minutes to hours, so do not wait for it in this reply: give the person its name and link, and read the result with kaggle_result when asked. Personal, non-commercial use only. Never put secrets or confidential data in the code.`,
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    title: { type: 'string', description: 'Short name, in the language of the chat.' },
+                    code: { type: 'string', description: `A complete Python script, at most ${MAX_BOT_CODE} characters.` },
+                    machine: { type: 'string', enum: ['cpu', 'gpu', 'tpu'], description: 'cpu unless the code really uses a GPU or TPU, whose hours are limited.' },
+                    minutes: { type: 'number', description: 'Stop after this many minutes. Default 60, at most 720 (540 on a tpu).' },
+                    datasets: { type: 'array', items: { type: 'string' }, description: 'Kaggle datasets as owner/name. Do not invent them.' },
+                    internet: { type: 'boolean', description: 'Only if the code must download something, such as a library.' }
+                },
+                required: ['title', 'code']
+            },
+            run: a => connected(async () => {
+                const run = askedRun(a);
+                if (typeof run === 'string') throw new Error(run);
+                const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+                const started = await start(env, uid, board, { ...run, id }, true);
+                if (!started) throw new Error(tell().kaggleBadRun);
+                return `Started: ${describe(started)}${started.missing ? `\nKaggle did not find these datasets: ${started.missing.join(', ')}` : ''}`;
+            })
+        },
+        {
+            name: 'kaggle_result',
+            description: 'The state of a Kaggle run a bot started, and, once it is over, the end of its log and the names of its files. Your reply is seen by the whole channel.',
+            inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The id kaggle_run or kaggle_status gave.' } }, required: ['id'] },
+            run: a => connected(async () => {
+                const known = (await readRuns(env, uid, board)).find(r => r.byBot && r.id === String(a.id || '').trim());
+                if (!known) throw new Error(tell().noKaggleRun);
+                const { run, output } = await check(env, uid, board, known);
+                const lines = [describe(run)];
+                if (run.failure) lines.push(`Failure: ${run.failure}`);
+                if (!output) lines.push('Not over yet. Do not ask again in this reply.');
+                else {
+                    lines.push(`Files (the person can download or send them from the board's Kaggle window): ${output.files.slice(0, 30).join(', ').slice(0, 800) || 'none'}`);
+                    lines.push(`Log${output.log.length > BOT_LOG ? ' (its end)' : ''}:\n${output.log.slice(-BOT_LOG) || '(empty)'}`);
+                }
+                return lines.join('\n');
+            })
+        },
+        {
+            name: 'kaggle_status',
+            description: 'Hours of GPU and TPU left on Kaggle this week for the person you are answering, and the latest runs bots started for them on this board.',
+            inputSchema: { type: 'object', properties: {} },
+            run: () => connected(async () => {
+                const now = await status(env, uid);
+                if (!now.connected) throw new SignInNeeded();
+                const left = (['gpu', 'tpu'] as const).map(k => now[k] ? `${k.toUpperCase()}: ${Math.max(0, now[k]!.total - now[k]!.used).toFixed(1)} of ${now[k]!.total} h left` : `${k.toUpperCase()}: unknown`);
+                const runs = (await readRuns(env, uid, board)).filter(r => r.byBot).slice(0, 10);
+                return `${left.join('; ')}\n${runs.length ? runs.map(describe).join('\n') : 'No runs yet.'}`;
+            })
+        }
+    ];
 };
 
 export const handleKaggle = async (request: Request, env: OAuthEnv, uid: string, json: Json, cors: Record<string, string>): Promise<Response> => {

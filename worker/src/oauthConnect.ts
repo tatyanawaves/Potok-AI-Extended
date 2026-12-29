@@ -305,7 +305,10 @@ export const handleConnectedMcp = async (
     request: Request, env: OAuthEnv, uid: string, cors: Record<string, string>
 ): Promise<Response> => {
     const server = checkServerUrl(new URL(request.url).searchParams.get('server'));
-    const token = env.CONNECTOR_TOKENS ? await accessToken(env, uid, server) : null;
+    // Kaggle's sign-in opens the whole account. Bots get ./kaggle's own few
+    // tools, where every run waits for a yes, and never this open road.
+    const closed = /(^|\.)kaggle\.com$/.test(new URL(server).hostname.replace(/\.$/, ''));
+    const token = env.CONNECTOR_TOKENS && !closed ? await accessToken(env, uid, server) : null;
     if (!token) {
         return new Response(JSON.stringify({ error: tell().notConnected(new URL(server).host) }), {
             status: 401, headers: { ...cors, 'Content-Type': 'application/json' }

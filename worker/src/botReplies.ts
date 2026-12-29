@@ -170,7 +170,7 @@ const replyWithin = async (
             threadId: params.threadId,
             members, settings,
             toolPolicy: params.toolPolicy,
-            approveTool: approvalVia(rest, boardId, uid),
+            approveTool: approvalVia(rest, boardId, uid, undefined, budget),
             confirmDestructive: true,
             onDelta: (botName, text) => drafts.write(idOf(botName), botName, text)
         }), deadline.signal);

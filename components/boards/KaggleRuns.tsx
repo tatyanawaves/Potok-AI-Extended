@@ -21,14 +21,14 @@ const TEXT = {
         heading: 'Расчёты Kaggle', button: 'Kaggle', close: 'Закрыть', back: 'Все запуски', loading: 'Загружаю…', failed: 'Не получилось',
         hint: 'Код выполняется на серверах Kaggle под вашим аккаунтом и тратит ваши бесплатные часы. Список запусков видите только вы, пока не отправите результат в канал.',
         connect: 'Подключить Kaggle', again: 'Войти заново', connectHint: 'Войдёте на сайте Kaggle под своим аккаунтом. Пароль сервис не видит.',
-        access: 'Kaggle даёт только полный доступ к аккаунту. Сервис использует его лишь для запусков из этого окна и их результатов. Доступ хранится на сервере зашифрованным.',
+        access: 'Kaggle даёт только полный доступ к аккаунту. Сервис использует его лишь для запусков из этого окна и тех, что просят боты и разрешаете вы. Доступ хранится на сервере зашифрованным.',
         terms: 'По условиям Kaggle пользоваться им можно только для себя и не в коммерческих целях.', openSignIn: 'Открыть вход Kaggle', step1: 'Откройте вход, войдите и разрешите доступ. Kaggle покажет код.', step2: 'Скопируйте код и вставьте сюда в течение 10 минут.', pasted: 'Код с сайта Kaggle', confirm: 'Готово',
         account: 'Аккаунт', signOut: 'Отключить', signOutSure: 'Отключить Kaggle? Идущие расчёты продолжатся, но увидеть их здесь можно будет только после нового входа.',
         gpu: 'Видеокарта (GPU)', tpu: 'Ускоритель TPU', cpu: 'Процессор', left: 'осталось', of: 'из', h: 'ч', resets: 'Обновится', noQuota: 'Kaggle не сообщил остаток часов.',
         create: 'Новый запуск', empty: 'Запусков пока нет.', title: 'Название', titleEg: 'Обучение модели, вариант 2', code: 'Код на Python', openFile: 'Открыть .py или .ipynb', sample: 'Вставить пример',
         isNotebook: 'Блокнот Jupyter', machine: 'На чём считать', minutes: 'Остановить через, минут', limit: (n: number) => `не больше ${n}`,
         data: 'Наборы данных Kaggle', dataEg: 'автор/набор', dataHint: 'Необязательно. Файлы появятся в папке /kaggle/input. Свои данные сначала загрузите на Kaggle как закрытый набор.',
-        internet: 'Доступ в интернет (нужен для установки библиотек; Kaggle может попросить подтвердить телефон)', leaves: 'Код уйдёт на Kaggle и сохранится там закрытым блокнотом. Не отправляйте конфиденциальное.', start: 'Запустить', starting: 'Запускаю…',
+        internet: 'Доступ в интернет (нужен для установки библиотек; Kaggle может попросить подтвердить телефон)', leaves: 'Код уйдёт на Kaggle и сохранится там закрытым блокнотом. Не отправляйте конфиденциальное.', start: 'Запустить', starting: 'Запускаю…', byBot: 'запустил бот',
         noCode: 'Вставьте код.', longCode: 'Код длиннее 500 000 знаков.', badBook: 'Это не похоже на блокнот .ipynb.', badData: 'Не похоже на набор данных Kaggle', manyData: 'Не больше 10 наборов.', badMinutes: 'Проверьте время.',
         states: { queued: 'в очереди', running: 'считается', done: 'готово', failed: 'ошибка', stopped: 'остановлен' },
         started: 'Запущен', open: 'Открыть', onKaggle: 'Открыть на Kaggle', stopHint: 'Остановить раньше можно на странице Kaggle. Окно можно закрыть: расчёт продолжится.',
@@ -41,14 +41,14 @@ const TEXT = {
         heading: 'Kaggle runs', button: 'Kaggle', close: 'Close', back: 'All runs', loading: 'Loading…', failed: 'It did not work',
         hint: 'The code runs on Kaggle under your own account and uses your free hours. Only you see this list until you send a result to the channel.',
         connect: 'Connect Kaggle', again: 'Sign in again', connectHint: 'You sign in on Kaggle’s site with your own account. This service never sees the password.',
-        access: 'Kaggle offers only full access to an account. The service uses it solely for runs from this window and their results. The access is kept encrypted on the server.',
+        access: 'Kaggle offers only full access to an account. The service uses it solely for runs from this window and those bots ask for and you allow. The access is kept encrypted on the server.',
         terms: 'Kaggle’s terms allow only personal, non-commercial use.', openSignIn: 'Open the Kaggle sign-in', step1: 'Open the sign-in, sign in and allow access. Kaggle will show a code.', step2: 'Copy the code and paste it here within 10 minutes.', pasted: 'Code from Kaggle', confirm: 'Done',
         account: 'Account', signOut: 'Disconnect', signOutSure: 'Disconnect Kaggle? Runs under way go on, but you will see them here only after signing in again.',
         gpu: 'Graphics card (GPU)', tpu: 'TPU accelerator', cpu: 'Processor', left: 'left:', of: 'of', h: 'h', resets: 'Renews', noQuota: 'Kaggle did not say how many hours are left.',
         create: 'New run', empty: 'No runs yet.', title: 'Name', titleEg: 'Model training, variant 2', code: 'Python code', openFile: 'Open .py or .ipynb', sample: 'Insert an example',
         isNotebook: 'Jupyter notebook', machine: 'Run on', minutes: 'Stop after, minutes', limit: (n: number) => `at most ${n}`,
         data: 'Kaggle datasets', dataEg: 'owner/dataset', dataHint: 'Optional. The files appear in /kaggle/input. Upload your own data to Kaggle as a private dataset first.',
-        internet: 'Internet access (needed to install libraries; Kaggle may ask you to confirm a phone number)', leaves: 'The code goes to Kaggle and is kept there as a private notebook. Do not send anything confidential.', start: 'Run', starting: 'Starting…',
+        internet: 'Internet access (needed to install libraries; Kaggle may ask you to confirm a phone number)', leaves: 'The code goes to Kaggle and is kept there as a private notebook. Do not send anything confidential.', start: 'Run', starting: 'Starting…', byBot: 'started by a bot',
         noCode: 'Add the code.', longCode: 'The code is longer than 500,000 characters.', badBook: 'This does not look like an .ipynb notebook.', badData: 'This does not look like a Kaggle dataset', manyData: 'At most 10 datasets.', badMinutes: 'Check the time.',
         states: { queued: 'queued', running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' },
         started: 'Started', open: 'Open', onKaggle: 'Open on Kaggle', stopHint: 'To stop it earlier, use its Kaggle page. You can close this window: the run goes on.',
@@ -61,14 +61,14 @@ const TEXT = {
         heading: 'Kaggle есептеулері', button: 'Kaggle', close: 'Жабу', back: 'Барлық іске қосулар', loading: 'Жүктелуде…', failed: 'Орындалмады',
         hint: 'Код Kaggle серверлерінде сіздің аккаунтыңызбен орындалады және тегін сағаттарыңызды жұмсайды. Нәтижені арнаға жібергенше, тізімді тек сіз көресіз.',
         connect: 'Kaggle қосу', again: 'Қайта кіру', connectHint: 'Kaggle сайтында өз аккаунтыңызбен кіресіз. Сервис құпиясөзді көрмейді.',
-        access: 'Kaggle аккаунтқа тек толық рұқсат береді. Сервис оны осы терезедегі іске қосулар мен олардың нәтижелері үшін ғана қолданады. Рұқсат серверде шифрланып сақталады.',
+        access: 'Kaggle аккаунтқа тек толық рұқсат береді. Сервис оны осы терезедегі және боттар сұрап, сіз рұқсат берген іске қосулар үшін ғана қолданады. Рұқсат серверде шифрланып сақталады.',
         terms: 'Kaggle шарттары бойынша оны тек өзіңіз үшін және коммерциялық емес мақсатта қолдануға болады.', openSignIn: 'Kaggle кіру бетін ашу', step1: 'Кіру бетін ашып, кіріңіз және рұқсат беріңіз. Kaggle код көрсетеді.', step2: 'Кодты көшіріп, 10 минут ішінде осы жерге қойыңыз.', pasted: 'Kaggle сайтындағы код', confirm: 'Дайын',
         account: 'Аккаунт', signOut: 'Ажырату', signOutSure: 'Kaggle ажыратылсын ба? Жүріп жатқан есептеулер жалғасады, бірақ оларды мұнда қайта кіргеннен кейін ғана көресіз.',
         gpu: 'Бейнекарта (GPU)', tpu: 'TPU үдеткіші', cpu: 'Процессор', left: 'қалды:', of: '/', h: 'сағ', resets: 'Жаңарады', noQuota: 'Kaggle қалған сағат санын хабарламады.',
         create: 'Жаңа іске қосу', empty: 'Әзірге іске қосулар жоқ.', title: 'Атауы', titleEg: 'Модельді оқыту, 2-нұсқа', code: 'Python коды', openFile: '.py немесе .ipynb ашу', sample: 'Мысал қою',
         isNotebook: 'Jupyter блокноты', machine: 'Неде есептеу керек', minutes: 'Неше минуттан кейін тоқтату', limit: (n: number) => `ең көбі ${n}`,
         data: 'Kaggle деректер жинақтары', dataEg: 'автор/жинақ', dataHint: 'Міндетті емес. Файлдар /kaggle/input қалтасында пайда болады. Өз деректеріңізді алдымен Kaggle-ға жабық жинақ ретінде жүктеңіз.',
-        internet: 'Интернетке рұқсат (кітапханаларды орнатуға керек; Kaggle телефонды растауды сұрауы мүмкін)', leaves: 'Код Kaggle-ға жіберіліп, сонда жабық блокнот ретінде сақталады. Құпия нәрсені жібермеңіз.', start: 'Іске қосу', starting: 'Іске қосылуда…',
+        internet: 'Интернетке рұқсат (кітапханаларды орнатуға керек; Kaggle телефонды растауды сұрауы мүмкін)', leaves: 'Код Kaggle-ға жіберіліп, сонда жабық блокнот ретінде сақталады. Құпия нәрсені жібермеңіз.', start: 'Іске қосу', starting: 'Іске қосылуда…', byBot: 'бот іске қосты',
         noCode: 'Кодты қойыңыз.', longCode: 'Код 500 000 таңбадан ұзын.', badBook: 'Бұл .ipynb блокнотына ұқсамайды.', badData: 'Kaggle деректер жинағына ұқсамайды', manyData: 'Ең көбі 10 жинақ.', badMinutes: 'Уақытты тексеріңіз.',
         states: { queued: 'кезекте', running: 'есептелуде', done: 'дайын', failed: 'қате', stopped: 'тоқтатылды' },
         started: 'Іске қосылды', open: 'Ашу', onKaggle: 'Kaggle-да ашу', stopHint: 'Ертерек тоқтату үшін Kaggle бетін ашыңыз. Терезені жабуға болады: есептеу жалғасады.',
@@ -367,7 +367,7 @@ const KaggleRuns: React.FC<Props> = ({ board, settings, channel, onClose }) => {
                         <div className="space-y-4">
                             <div className="space-y-1 text-xs">
                                 <p className="text-sm" role="status"><State t={t} run={run} /></p>
-                                <p className="text-slate-400">{t.started}: {when(run.startedAt)} · {t[run.machine]}{run.datasets.length > 0 && ` · ${run.datasets.join(', ')}`}</p>
+                                <p className="text-slate-400">{t.started}: {when(run.startedAt)} · {t[run.machine]}{run.datasets.length > 0 && ` · ${run.datasets.join(', ')}`}{run.byBot && ` · ${t.byBot}`}</p>
                                 {run.failure && <p className="text-rose-300 whitespace-pre-wrap break-words">{run.failure}</p>}
                                 {run.missing && <p className="text-amber-200 break-words">{t.missing}: {run.missing.join(', ')}</p>}
                                 {run.isPrivate === false && <p role="alert" className="text-rose-300">{t.isPublic}</p>}
@@ -414,7 +414,7 @@ const KaggleRuns: React.FC<Props> = ({ board, settings, channel, onClose }) => {
                                 <li key={r.id} className="border border-slate-800 rounded-xl p-3 text-xs flex items-center gap-3">
                                     <div className="flex-1 min-w-0 space-y-1">
                                         <p className="text-sm text-slate-100 break-words">{r.title}</p>
-                                        <p className="text-slate-400"><State t={t} run={r} /> · {t[r.machine]} · {when(r.startedAt)}</p>
+                                        <p className="text-slate-400"><State t={t} run={r} /> · {t[r.machine]} · {when(r.startedAt)}{r.byBot && ` · ${t.byBot}`}</p>
                                     </div>
                                     <button onClick={() => show(r.id)} className="text-indigo-300 hover:underline">{t.open}</button>
                                 </li>

@@ -1,3 +1,5 @@
+import { KAGGLE_RUN } from './kaggleCore';
+
 /**
  * Remembered answers to tool requests, so a person is not asked the same
  * thing about the same bot again and again — dialogs answered on reflex
@@ -8,6 +10,9 @@
  * For a bot someone else set up only "never" is remembered; "always allow"
  * would let that person's instructions act unseen.
  */
+
+/** Asked about every single time: the answer is about this one call, not about the tool. */
+export const alwaysAsked = (tool: string): boolean => tool === KAGGLE_RUN;
 
 export type Decision = 'allow' | 'deny';
 
@@ -31,12 +36,13 @@ export const rememberedDecision = (
     foreign: boolean
 ): Decision | undefined => {
     const found = permissions?.[permissionKey(boardId, bot, tool)];
-    if (!found) return undefined;
+    if (!found || alwaysAsked(tool)) return undefined;
     if (found.decision === 'allow' && foreign) return undefined;
     return found.decision;
 };
 
-export const canRemember = (decision: Decision, foreign: boolean): boolean => decision === 'deny' || !foreign;
+export const canRemember = (decision: Decision, foreign: boolean, tool = ''): boolean =>
+    !alwaysAsked(tool) && (decision === 'deny' || !foreign);
 
 export const remember = (
     permissions: ToolPermissions | undefined,

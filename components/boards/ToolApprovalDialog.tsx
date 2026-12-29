@@ -1,4 +1,6 @@
 import React from 'react';
+import { KAGGLE_RUN } from '../../services/kaggleCore';
+import KaggleRequest from './KaggleRequest';
 
 /** A bot asks to call a tool; the person allows or refuses, and may have the answer remembered. */
 
@@ -6,28 +8,32 @@ interface ToolApprovalDialogProps {
     request: { bot: string, tool: string, args: Record<string, any>, foreign: boolean };
     rememberAnswer: boolean;
     canRemember: boolean;
+    language?: string;
     t: any;
     onRemember: (value: boolean) => void;
     onAnswer: (allowed: boolean) => void;
 }
 
-const ToolApprovalDialog: React.FC<ToolApprovalDialogProps> = ({ request, rememberAnswer, canRemember, t, onRemember, onAnswer }) => (
-        <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-            <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl shadow-2xl max-w-md w-full p-6">
+const ToolApprovalDialog: React.FC<ToolApprovalDialogProps> = ({ request, rememberAnswer, canRemember, language, t, onRemember, onAnswer }) => {
+    const kaggle = request.tool === KAGGLE_RUN;
+    return (
+        <div className="fixed inset-0 z-[170] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-label={t.toolRequest || 'Запрос инструмента'}>
+            <div className={`bg-slate-900 border border-emerald-500/30 rounded-2xl shadow-2xl w-full p-6 max-h-[94dvh] flex flex-col ${kaggle ? 'max-w-2xl' : 'max-w-md'}`}>
+                <div className="flex-1 min-h-0 overflow-y-auto">
                 <h3 className="text-lg font-bold font-display text-white mb-1">
                     {t.toolRequest || 'Запрос инструмента'}
                 </h3>
-                <p className="text-slate-500 text-xs mb-4">
+                {!kaggle && <p className="text-slate-500 text-xs mb-4">
                     <span className="text-indigo-300">{request.bot}</span>{' '}
                     {t.wantsToCall || 'хочет вызвать инструмент. Это действие в вашем подключённом аккаунте.'}
-                </p>
+                </p>}
                 {request.foreign && (
                     <p className="text-amber-200/90 text-xs leading-relaxed mb-4 px-3 py-2 rounded-lg bg-amber-950/30 border border-amber-500/30">
                         {t.foreignBotWarning || 'Этого бота настроили не вы: его инструкции и сервисы выбрал другой человек, а действие выполнится от вашего имени, на ваших ключах. Разрешайте, только если понимаете, зачем оно нужно.'}
                     </p>
                 )}
 
-                <div className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 mb-4">
+                {kaggle ? <KaggleRequest bot={request.bot} args={request.args} language={language} /> : <div className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 mb-4">
                     <div className="text-[11px] font-mono text-emerald-400 break-all">
                         ⚒ {request.tool}
                     </div>
@@ -36,7 +42,7 @@ const ToolApprovalDialog: React.FC<ToolApprovalDialogProps> = ({ request, rememb
                             {JSON.stringify(request.args, null, 2)}
                         </pre>
                     )}
-                </div>
+                </div>}
 
                 {canRemember && (
                     <label className="flex items-start gap-2 mb-4 text-[11px] text-slate-400 cursor-pointer">
@@ -49,7 +55,8 @@ const ToolApprovalDialog: React.FC<ToolApprovalDialogProps> = ({ request, rememb
                     </label>
                 )}
 
-                <div className="flex space-x-3">
+                </div>
+                <div className="flex space-x-3 pt-2">
                     <button
                         onClick={() => onAnswer(false)}
                         className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-bold font-mono text-[10px] uppercase tracking-wider transition-colors"
@@ -65,6 +72,7 @@ const ToolApprovalDialog: React.FC<ToolApprovalDialogProps> = ({ request, rememb
                 </div>
             </div>
         </div>
-);
+    );
+};
 
 export default ToolApprovalDialog;

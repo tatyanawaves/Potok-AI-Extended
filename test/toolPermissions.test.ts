@@ -18,6 +18,12 @@ describe('remembered tool answers', () => {
         expect(canRemember('deny', true)).toBe(true);
     });
 
+    it('never remembers anything about a Kaggle run, even written in by hand', () => {
+        const perms = remember({}, 'b1', 'Кодер', 'kaggle_run', 'allow', 'x');
+        expect(rememberedDecision(perms, 'b1', 'Кодер', 'kaggle_run', false)).toBeUndefined();
+        expect([canRemember('allow', false, 'kaggle_run'), canRemember('deny', true, 'kaggle_run')]).toEqual([false, false]);
+    });
+
     it('forgets on request', () => {
         const perms = remember({}, 'b1', 'Кодер', 'sandbox_shell', 'deny', 'x');
         expect(forget(perms, permissionKey('b1', 'Кодер', 'sandbox_shell'))).toEqual({});

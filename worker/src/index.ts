@@ -21,7 +21,7 @@ import { inLanguage, tell } from './messages';
  *   POST /tasks/cancel      → ask a running one to stop
  *   POST /tools/browser     → cloud browser for bots, as MCP (./cloudBrowser)
  *   POST /oauth/*, /connect/mcp → OAuth MCP servers such as Higgsfield (./oauthConnect)
- *   POST /kaggle → runs on each user's own Kaggle account (./kaggle)
+ *   POST /kaggle, /tools/kaggle → runs on each user's own Kaggle account, by hand and by bots (./kaggle)
  *   POST /keys/*, /tools/sandbox, /machine → E2B / Daytona sandboxes on each user's key (./sandbox)
  *   POST /tools/cloudrun    → Google Cloud Run deployments in the user's project (./cloudRun)
  *   GET  /health
@@ -43,7 +43,7 @@ import { FirestoreRest, hasPro } from './firestoreRest';
 import { handleTaskStart, handleTaskCancel, type TaskEnv } from './agentTasks';
 import { handleMcpRequest } from './mcpServer';
 import { browserTools } from './cloudBrowser';
-import { handleKaggle } from './kaggle';
+import { handleKaggle, kaggleTools } from './kaggle';
 import { sandboxTools, isProvider, handleKeySet, handleKeyStatus, handleKeyDelete, userGcp, handleMachine, BOARD_ID, type AttachmentSource } from './sandbox';
 import { cloudRunTools } from './cloudRun';
 import {
@@ -817,6 +817,11 @@ const handle = async (request: Request, env: Env): Promise<Response> => {
         if (url.pathname === '/keys/delete') return await handleKeyDelete(request, env, uid, reply);
         if (url.pathname === '/tools/cloudrun') {
             return await handleMcpRequest(request, 'potok-cloud-run', cloudRunTools(() => userGcp(env, uid)), cors);
+        }
+        if (url.pathname === '/tools/kaggle') {
+            const board = url.searchParams.get('board') || '';
+            if (!BOARD_ID.test(board)) return json({ error: 'bad board id' }, 400, cors);
+            return await handleMcpRequest(request, 'potok-kaggle', kaggleTools(env, uid, board), cors);
         }
         if (url.pathname === '/tools/sandbox') {
             const provider = url.searchParams.get('provider');

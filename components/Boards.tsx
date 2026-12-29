@@ -58,7 +58,7 @@ import LiveReplies from './boards/LiveReplies';
 import CodeSaveDialog from './CodeSaveDialog';
 import ToolAdvisor from './ToolAdvisor';
 import { Hint } from './Learning';
-import { cloudBrowserUrl, connectedMcpUrl, startOAuthConnection, OAUTH_PRESETS, sandboxUrl, cloudRunUrl } from '../services/connectors';
+import { cloudBrowserUrl, connectedMcpUrl, startOAuthConnection, OAUTH_PRESETS, kaggleToolsUrl, sandboxUrl, cloudRunUrl } from '../services/connectors';
 import { toFile, CodeFile } from '../services/codeSave';
 import { parseTerminalCommand, runnableBlocks, RunRequest } from '../services/terminal';
 import { runInSandbox } from '../services/sandboxRun';
@@ -268,7 +268,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
         let remembered = false;
         if (pendingTool && rememberAnswer && onUpdateSettings) {
             const decision = allowed ? 'allow' : 'deny';
-            if (canRemember(decision, pendingTool.foreign)) {
+            if (canRemember(decision, pendingTool.foreign, pendingTool.tool)) {
                 remembered = true;
                 const boardName = boards.find(b => b.id === pendingTool.boardId)?.name || '';
                 onUpdateSettings({
@@ -1656,7 +1656,8 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                 <ToolApprovalDialog
                     request={pendingTool}
                     rememberAnswer={rememberAnswer}
-                    canRemember={Boolean(onUpdateSettings)}
+                    canRemember={Boolean(onUpdateSettings) && canRemember('deny', pendingTool.foreign, pendingTool.tool)}
+                    language={settings.language}
                     t={t}
                     onRemember={setRememberAnswer}
                     onAnswer={answerToolApproval}
@@ -2099,6 +2100,7 @@ const BoardWorkspace: React.FC<BoardsProps & { currentUid?: string }> = ({ setti
                                             { name: `🌐 ${t.cloudBrowser || 'Облачный браузер'}`, url: cloudBrowserUrl(), oauth: null as string | null },
                                             { name: '🧪 E2B', url: sandboxUrl('e2b'), oauth: null as string | null },
                                             { name: '🧪 Daytona', url: sandboxUrl('daytona'), oauth: null as string | null },
+                                            { name: '🧮 Kaggle', url: kaggleToolsUrl(), oauth: null as string | null },
                                             { name: '☁ Cloud Run', url: cloudRunUrl(), oauth: null as string | null },
                                             ...OAUTH_PRESETS.map(p => ({ name: p.name, url: connectedMcpUrl(p.server), oauth: p.server }))
                                         ].map(preset => {

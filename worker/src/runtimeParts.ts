@@ -7,6 +7,7 @@ import { tell } from './messages';
 import type { FirestoreRest } from './firestoreRest';
 import { dailyLimitOf, overLimit, limitMessage, addToDay, type UsageHooks } from '../../services/spendLimit';
 import { dayKey } from '../../services/usage';
+import { alwaysAsked } from '../../services/toolPermissions';
 
 /** Board files through this worker's own /files with the user's token, so membership is checked as for the app. */
 export const fileReaders = (
@@ -92,28 +93,42 @@ export const batchedUsageHooksFor = (rest: FirestoreRest, uid: string, settings:
 
 /** How long a person has to answer a tool request before it counts as a no. */
 export const APPROVAL_TIMEOUT_MS = 120_000;
-const APPROVAL_POLL_MS = 1_500;
+/** A run on Kaggle comes with code to read first. */
+export const LONG_APPROVAL_MS = 240_000;
+/**
+ * Quick at first, then rarer: every look is an outgoing request, and one a
+ * second and a half for two minutes used up all a reply has (./budget).
+ */
+const FIRST_POLL_MS = 1_500, LONGEST_POLL_MS = 20_000;
+/** What asking must leave for the rest of the reply. */
+const APPROVAL_RESERVE = 14;
+/** Past this the request could not be shown whole, and nobody says yes to what they cannot see. */
+const MAX_ARGS = 200_000;
 
 /**
  * Asks the person who called the bot, from the server: a request document
  * their open tab shows as the usual dialog and answers. No answer in time is
  * a no. Rules: only that person reads it and only they set its status.
  */
-export const approvalVia = (rest: FirestoreRest, boardId: string, uid: string, sleep = (ms: number) => new Promise(r => setTimeout(r, ms))) =>
+export const approvalVia = (rest: FirestoreRest, boardId: string, uid: string, sleep = (ms: number) => new Promise(r => setTimeout(r, ms)), budget?: { left(): number }) =>
     async (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign'): Promise<boolean> => {
+        const shown = JSON.stringify(args);
+        if (shown.length > MAX_ARGS) return false;
         const id = crypto.randomUUID();
         const path = `boards/${boardId}/approvals/${id}`;
         await rest.create(`boards/${boardId}/approvals`, {
             requestedBy: uid, bot, tool,
-            args: JSON.stringify(args).slice(0, 4000),
+            args: shown,
             ...(reason ? { reason } : {}),
             status: 'pending',
             createdAt: Date.now()
         }, id);
-        const deadline = Date.now() + APPROVAL_TIMEOUT_MS;
+        const deadline = Date.now() + (alwaysAsked(tool) ? LONG_APPROVAL_MS : APPROVAL_TIMEOUT_MS);
+        let pause = FIRST_POLL_MS;
         try {
-            while (Date.now() < deadline) {
-                await sleep(APPROVAL_POLL_MS);
+            while (Date.now() < deadline && !(budget && budget.left() < APPROVAL_RESERVE)) {
+                await sleep(pause);
+                pause = Math.min(LONGEST_POLL_MS, pause * 1.35);
                 const doc = await rest.get(path).catch(() => null);
                 if (doc?.data.status === 'allowed') return true;
                 if (doc?.data.status === 'denied') return false;

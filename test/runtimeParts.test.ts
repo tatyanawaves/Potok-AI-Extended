@@ -28,6 +28,24 @@ describe('tool requests from the server', () => {
         expect(docs.size).toBe(0);
     });
 
+    it('passes long code whole, waits longer for it, and leaves requests for the reply', async () => {
+        const pauses: number[] = [];
+        let args = '', left = 40;
+        const { rest } = fakeRest(null);
+        const create = rest.create, get = rest.get;
+        rest.create = async (c: string, d: any, id: string) => { args = d.args; return create(c, d, id); };
+        rest.get = async (p: string) => { left--; return get(p); };
+        const code = 'x = 1\n'.repeat(4000);
+        expect(await approvalVia(rest, 'b', 'bob', async ms => { pauses.push(ms); }, { left: () => left })('H', 'kaggle_run', { code })).toBe(false);
+        expect(JSON.parse(args).code).toBe(code);
+        expect(left).toBe(13);
+        expect([pauses[0], Math.max(...pauses)]).toEqual([1500, 20000]);
+        // Even the four minutes a run is given take under twenty looks.
+        let waited = 0, looks = 0;
+        for (const p of [...pauses, ...Array(20).fill(20000)]) { if (waited >= 240000) break; waited += p; looks++; }
+        expect(looks).toBeLessThan(20);
+    });
+
     it('takes a no as a no', async () => {
         const { rest } = fakeRest('denied');
         expect(await approvalVia(rest, 'b', 'bob', async () => { })('Helper', 'send_email', {})).toBe(false);

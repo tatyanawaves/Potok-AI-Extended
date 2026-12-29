@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { datasetsOf, hoursOf, logText, notebookOf, quotaOf, stateOf } from '../services/kaggleCore';
-import { CODE_PAGE, KAGGLE, handleKaggle } from '../worker/src/kaggle';
+import { CODE_PAGE, KAGGLE, handleKaggle, kaggleTools } from '../worker/src/kaggle';
+import { handleConnectedMcp } from '../worker/src/oauthConnect';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -62,7 +63,7 @@ const world = (tools: Record<string, (request: any) => Response> = {}) => {
         // Signing in ends with a look at the hours left, which is not what the tests count.
         calls.length = before;
     };
-    return { ask, signIn, calls, visited, kept };
+    return { ask, signIn, calls, visited, kept, env };
 };
 
 describe('what Kaggle says, read', () => {
@@ -156,6 +157,37 @@ describe('runs on each person\'s own Kaggle account', () => {
         await gone.signIn('u1', 'anna');
         expect(await gone.ask('u1', 'start', { run: RUN })).toMatchObject({ status: 409, body: { signIn: true } });
         expect(await world().ask('u9', 'start', { run: RUN })).toMatchObject({ status: 409, body: { signIn: true } });
+    });
+
+    it('gives bots their own runs only, on the account of whoever asked', async () => {
+        const w = world({
+            save_notebook: r => said({ ref: r.slug }), get_notebook_session_status: () => said({ status: 'COMPLETE' }), get_notebook_info: () => said({}),
+            list_notebook_session_output: () => said({ files: [{ url: 'x', file_name: 'a.csv' }], log: 'начало' + '.'.repeat(9000) + 'точность 0.9' }),
+            get_accelerator_quota: () => said({ gpu_quota: { time_used: '36000s', total_time_allowed: '108000s' } })
+        });
+        const tool = (uid: string, name: string, args: object = {}) => kaggleTools(w.env, uid, 'board1').find(t => t.name === name)!.run(args);
+        await expect(tool('k1', 'kaggle_run', RUN)).rejects.toThrow('Kaggle не подключён');
+        await w.signIn('k1', 'anna');
+        await w.ask('k1', 'start', { run: RUN });
+        await expect(tool('k1', 'kaggle_result', { id: RUN.id })).rejects.toThrow('не найден');
+        const id = (await tool('k1', 'kaggle_run', { title: 'Бот', code: 'print(2)' })).match(/Started: (\w+)/)![1];
+        expect(w.calls.at(-1)!.request).toMatchObject({ isPrivate: true, text: 'print(2)', sessionTimeoutSeconds: 3600, enableInternet: false });
+        const result = await tool('k1', 'kaggle_result', { id });
+        expect(result).toMatch(/Бот.*done.*a\.csv.*точность 0\.9$/s);
+        expect(result.length).toBeLessThan(6000);
+        const status = await tool('k1', 'kaggle_status');
+        expect([status.includes('GPU: 20.0 of 30 h left'), status.includes(id), status.includes(RUN.id)]).toEqual([true, true, false]);
+        await w.signIn('k2', 'boris');
+        await expect(tool('k2', 'kaggle_result', { id })).rejects.toThrow('не найден');
+        expect((await w.ask('k1', 'runs')).body.runs.map((r: any) => r.byBot)).toEqual([true, undefined]);
+    });
+
+    it('keeps the whole account out of reach of the common bridge for connected services', async () => {
+        const w = world();
+        await w.signIn('u1', 'anna');
+        const before = w.visited.length;
+        const answer = await handleConnectedMcp(new Request(`https://w.test/connect/mcp?server=${encodeURIComponent(KAGGLE)}`, { method: 'POST', body: '{}' }), w.env, 'u1', {});
+        expect([answer.status, w.visited.length]).toEqual([401, before]);
     });
 
     it('follows a run to its log and files, and warns when it came out public', async () => {

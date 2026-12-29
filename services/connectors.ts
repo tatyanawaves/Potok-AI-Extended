@@ -41,6 +41,9 @@ export const cloudBrowserUrl = (): string => `${workerUrl}/tools/browser`;
 
 // --- Code sandboxes on each user's own key ---------------------------------------
 
+/** Runs on Kaggle for bots: on the account of whoever they answer, each after a yes. */
+export const kaggleToolsUrl = (): string => `${workerUrl}/tools/kaggle?for=bots`;
+
 export type SandboxProvider = 'e2b' | 'daytona';
 export const SANDBOX_NAMES: Record<SandboxProvider, string> = { e2b: 'E2B', daytona: 'Daytona' };
 
@@ -145,6 +148,11 @@ export const collectCandidates = async (task: string, language?: string): Promis
             id: 'cloud-browser', kind: 'cloud', name: en ? 'Cloud browser' : 'Облачный браузер',
             description: 'Open pages with JavaScript, extract elements, search the web (Cloudflare Browser Rendering).',
             url: cloudBrowserUrl(), needsConnection: false
+        });
+        list.push({
+            id: 'kaggle', kind: 'cloud', name: 'Kaggle',
+            description: 'Run heavy Python (training models, simulations) on CPU, GPU or TPU, on the free weekly hours of the person asking, who approves every run.',
+            url: kaggleToolsUrl(), needsConnection: false
         });
         const keys: any = await post('/keys/status', {}).catch(() => ({}));
         list.push({

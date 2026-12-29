@@ -1,3 +1,5 @@
+import { KAGGLE_RUN, askedRun } from '../kaggleCore';
+import { alwaysAsked } from '../toolPermissions';
 import { AISettings, BoardMember, TerminalEntry, TokenUsage } from '../../types';
 import { addUsage, EMPTY_USAGE, tokenDetailOf } from '../usage';
 import { toOpenAITools, McpConnection, McpTool } from '../mcp';
@@ -132,9 +134,9 @@ export const toolServersOf = (agent: BoardMember): string[] =>
         .map(u => u?.trim())
         .filter((u): u is string => Boolean(u)))];
 
-/** Sandbox tools work on the board's own computer, which the worker keeps per board. */
+/** Sandbox tools work on the board's own computer, and Kaggle runs are listed per board. */
 export const boardScoped = (url: string, boardId: string): string =>
-    /\/tools\/sandbox\?/.test(url) && !/[?&]board=/.test(url) ? `${url}&board=${encodeURIComponent(boardId)}` : url;
+    /\/tools\/(sandbox|kaggle)\?/.test(url) && !/[?&]board=/.test(url) ? `${url}&board=${encodeURIComponent(boardId)}` : url;
 
 /** Connects afresh and lists what a server offers. */
 export const probeToolServer = async (url: string, store: AgentStore): Promise<McpTool[]> => {
@@ -572,9 +574,15 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                         // Not recorded as used: the bot only imagined it.
                         return { role: 'tool', tool_call_id: call.id, content: `Error: no tool named ${call.name}. Available: ${offered.map(t => t.name).join(', ')}` };
                     }
+                    if (call.name === KAGGLE_RUN) {
+                        // Checked and completed first: the person says yes to exactly what starts.
+                        const run = askedRun(args);
+                        if (typeof run === 'string') return { role: 'tool', tool_call_id: call.id, content: `Error: ${run} Nothing was started.` };
+                        args = { ...run };
+                    }
                     const risky = isDestructiveTool(tool);
                     const askForeign = foreign && tool.annotations?.readOnlyHint !== true && !(approvedOnce.has(call.name) && !risky);
-                    const mustAsk = toolPolicy === 'ask' || askForeign || (confirmDestructive && risky);
+                    const mustAsk = toolPolicy === 'ask' || alwaysAsked(call.name) || askForeign || (confirmDestructive && risky);
                     if (mustAsk) {
                         if (!approveTool) {
                             return { role: 'tool', tool_call_id: call.id, content: 'This tool call needs a person to approve it, and no one is here. Continue without it and say so.' };

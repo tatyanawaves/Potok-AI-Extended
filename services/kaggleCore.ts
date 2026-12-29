@@ -31,6 +31,8 @@ export interface KaggleRun {
     failure?: string;
     /** False means anyone can see it on Kaggle, which we never ask for. */
     isPrivate?: boolean;
+    /** A bot started it, after the person's yes. Bots see only such runs. */
+    byBot?: boolean;
     /** Sources Kaggle did not find; the run goes on without them. */
     missing?: string[];
 }
@@ -99,6 +101,34 @@ export const logText = (raw: unknown): string => {
 export const datasetOf = (text: string): string | null => {
     const path = text.trim().replace(/^https?:\/\/(www\.)?kaggle\.com\/(datasets\/)?/i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
     return /^[\w-]+\/[\w.-]+$/.test(path) ? path : null;
+};
+
+/** The tool a bot starts a run with; each call waits for the person's own yes. */
+export const KAGGLE_RUN = 'kaggle_run';
+/** A person has to be able to read it before saying yes. */
+export const MAX_BOT_CODE = 30_000;
+
+export type AskedRun = Pick<KaggleRun, 'title' | 'machine' | 'minutes' | 'internet' | 'datasets'> & { code: string };
+
+/**
+ * The run a bot asks for, defaults filled in: what the person is shown is
+ * exactly what starts. A text says what is wrong with it, for the bot.
+ */
+export const askedRun = (args: Record<string, any>): AskedRun | string => {
+    const code = args.code;
+    if (typeof code !== 'string' || !code.trim()) return 'code is empty.';
+    if (code.length > MAX_BOT_CODE) return `code is longer than ${MAX_BOT_CODE} characters.`;
+    // These make text look different from what it is.
+    if (/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(code)) return 'code has invisible or direction-changing characters; write them as escapes.';
+    const machine = args.machine ?? 'cpu';
+    if (machine !== 'cpu' && machine !== 'gpu' && machine !== 'tpu') return 'machine must be cpu, gpu or tpu.';
+    const minutes = Math.round(Number(args.minutes ?? 60));
+    if (!(minutes >= 1 && minutes <= maxMinutes(machine))) return `minutes must be from 1 to ${maxMinutes(machine)}.`;
+    const given = Array.isArray(args.datasets) ? args.datasets : args.datasets ? [args.datasets] : [];
+    const { good, bad } = datasetsOf(given.join(' '));
+    if (bad.length) return `not datasets written as owner/name: ${bad.join(', ').slice(0, 200)}`;
+    if (good.length > MAX_DATASETS) return `at most ${MAX_DATASETS} datasets.`;
+    return { title: String(args.title || '').replace(/\s+/g, ' ').trim().slice(0, 120), code, machine, minutes, internet: args.internet === true, datasets: good };
 };
 
 export const datasetsOf = (text: string): { good: string[], bad: string[] } => {

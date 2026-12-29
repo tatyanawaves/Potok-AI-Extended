@@ -132,6 +132,36 @@ describe('tools offered to a bot', () => {
         expect((await run({}))[0].tools.map((t: any) => t.function.name)).not.toContain('board_research');
     });
 
+    describe('a run on Kaggle', () => {
+        const url = 'https://w/tools/kaggle?for=bots';
+        const RUN = { title: 'Опыт', code: 'print(1)', machine: 'gpu' };
+        const turn = async (script: any[], more: object) => {
+            const started: any[] = [];
+            fakeMcp({ [`${url}&board=b`]: { tools: [{ name: 'kaggle_run' }], call: (_n, args) => { started.push(args); return 'Started'; } } });
+            const requests = fakeModel([...script.map(args => ({ tool_calls: [call('kaggle_run', args)] })), { content: 'done' }]);
+            await runBotTurn({ store: store(), agent: bot([url]), boardId: 'b', channelId: 'c', channelName: 'g', settings, toolPolicy: 'auto', ...more });
+            return { started, answers: requests.at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content).join('|') };
+        };
+        it('asks every time, about exactly what then starts', async () => {
+            const asked: any[] = [];
+            const { started } = await turn([RUN, { ...RUN, code: 'print(2)' }], { approveTool: async (_b: string, _t: string, args: any) => { asked.push(args); return true; } });
+            expect(asked[0]).toEqual({ title: 'Опыт', code: 'print(1)', machine: 'gpu', minutes: 60, internet: false, datasets: [] });
+            expect(asked).toHaveLength(2);
+            expect(started).toEqual(asked);
+        });
+        it('starts nothing after a no, or with nobody to ask', async () => {
+            expect((await turn([RUN], { approveTool: async () => false })).started).toEqual([]);
+            const alone = await turn([RUN], {});
+            expect([alone.started, alone.answers.includes('no one is here')]).toEqual([[], true]);
+        });
+        it('does not bother the person with a run that cannot be', async () => {
+            const approveTool = vi.fn(async () => true);
+            const { started, answers } = await turn([{ ...RUN, minutes: 9999 }, { ...RUN, code: 'x\u202e' }, { ...RUN, machine: 'rtx' }], { approveTool });
+            expect([started, approveTool.mock.calls]).toEqual([[], []]);
+            expect(answers).toMatch(/minutes must.*invisible.*machine must/s);
+        });
+    });
+
     it('shares free slots between groups in turn', () => {
         const items = ['a1', 'a2', 'a3', 'b1', 'c1', 'c2'];
         expect(interleave(items, x => x[0])).toEqual(['a1', 'b1', 'c1', 'a2', 'c2', 'a3']);
