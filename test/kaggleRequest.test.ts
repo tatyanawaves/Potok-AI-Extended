@@ -15,6 +15,9 @@ it('says openly whether the code was tried, in each language', () => {
     expect(show({ ...ok, trial: 'nobudget' })).toContain('не осталось запросов');
     expect(show({ ...ok, trial: 'onkaggle' })).toContain('только на Kaggle');
     expect(show({ ...ok, trial: 'unavailable', why: 'E2B: 401' })).toContain('Причина: E2B: 401');
+    const silent = show({ ...ok, trial: 'unavailable', down: ['https://a.org/t.csv'] });
+    expect([silent.includes('сейчас не отвечает'), silent.includes('https://a.org/t.csv')]).toEqual([true, true]);
+    expect(show(ok)).not.toContain('сейчас не отвечает');
     const failed = show({ problems: ['Пробный прогон остановился с ошибкой: X'], reviewed: true, trial: 'failed' });
     expect([failed.includes('остановился с ошибкой: X'), failed.includes('Пробного прогона не было')]).toEqual([true, false]);
     expect(show(ok, { language: 'en' })).toContain('no trial run');

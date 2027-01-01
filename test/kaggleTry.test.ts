@@ -65,13 +65,28 @@ describe('the sandbox of a trial', () => {
         const report = JSON.stringify({ type: 'stdout', text: '@@TRIAL@@{"state":"passed","files":["a.png"]}\n' });
         const { calls, run } = await world(() => new Response(report));
         await run('anna', 'kaggle_peek', { url: 'https://data.example.org/once.csv' });
-        expect(JSON.parse(await run('anna', 'kaggle_try', { code: 'print(1)', urls: ['https://data.example.org/once.csv'] }))).toEqual({ state: 'passed', files: ['a.png'] });
+        expect(JSON.parse(await run('anna', 'kaggle_try', { code: 'print(1)', urls: ['https://data.example.org/once.csv'] }))).toEqual({ state: 'passed', files: ['a.png'], down: [] });
         expect(calls.find(c => c[1].endsWith('/sandboxes'))[2].allow_internet_access).toBe(false);
         // The look a moment ago already fetched the file.
         expect(calls.map(c => c[0])).toEqual(['GET', 'POST', 'POST', 'DELETE']);
         const broken = await world(() => new Response('{}', { status: 500 }));
         await expect(broken.run('anna', 'kaggle_try', { code: 'print(1)' })).rejects.toThrow();
         expect(broken.calls.at(-1)[0]).toBe('DELETE');
+    });
+    it('names the data whose site is silent, and not the one that refuses', async () => {
+        const report = JSON.stringify({ type: 'stdout', text: '@@TRIAL@@{"state":"unavailable","error":"trial: no access to https://data.example.org/down.csv"}\n' });
+        const { run } = await world(() => new Response(report));
+        const sandbox = globalThis.fetch;
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => {
+            if (url.endsWith('/down.csv')) return new Response('', { status: 522 });
+            if (url.endsWith('/lost.csv')) throw new TypeError('connection lost');
+            if (url.endsWith('/shut.csv')) return new Response('', { status: 403 });
+            return sandbox(url, init);
+        }));
+        const at = (name: string) => `https://data.example.org/${name}.csv`;
+        expect(JSON.parse(await run('anna', 'kaggle_try', { code: 'print(1)', urls: [at('down'), at('lost'), at('shut')] })).down.sort()).toEqual([at('down'), at('lost')]);
+        await expect(run('anna', 'kaggle_peek', { url: at('down') })).rejects.toThrow('the site did not answer (522)');
+        await expect(run('anna', 'kaggle_peek', { url: at('shut') })).rejects.toThrow('the site answered 403');
     });
     it('says when there is no key, and asks nobody for anything', async () => {
         const { calls, run } = await world(() => new Response(''));

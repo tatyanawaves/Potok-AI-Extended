@@ -1,4 +1,4 @@
-import { KAGGLE_PEEK, KAGGLE_TRY, MAX_PEEKS, type Trial } from '../../services/kaggleCheck';
+import { KAGGLE_PEEK, KAGGLE_TRY, MAX_PEEKS, NO_ANSWER, type Trial } from '../../services/kaggleCheck';
 import { tell } from './messages';
 /**
  * Runs on Kaggle, on each person's own account and weekly hours.
@@ -287,20 +287,27 @@ const KEEP_FILES = 6, KEEP_FILE_MS = 15 * 60_000;
 const lately = new Map<string, { text: string, until: number }>();
 
 /** A public text file, or as much of it as is read from here. Web pages and other kinds come with a note. */
-const readOpen = async (address: string): Promise<{ text: string, whole: boolean, note?: string }> => {
+const readOpen = (address: string) => readFrom(address).catch(error => {
+    // Silence and a lost connection come as errors of many names; what we say ourselves is an Error.
+    if (error instanceof SiteSaid || /subrequest/i.test(String(error))) throw error;
+    throw new Error(`${NO_ANSWER} (${(error as any)?.name === 'TimeoutError' ? `${PEEK_TIMEOUT_MS / 1000} s` : error instanceof Error ? error.message : String(error)})`);
+});
+class SiteSaid extends Error { }
+
+const readFrom = async (address: string): Promise<{ text: string, whole: boolean, note?: string }> => {
     const kept = lately.get(address);
     if (kept && kept.until > Date.now()) return { text: kept.text, whole: true };
     let url = openAddress(address);
     const signal = AbortSignal.timeout(PEEK_TIMEOUT_MS);
     for (let hop = 0; hop < 4; hop++) {
-        if (!url) throw new Error('not a public https address');
+        if (!url) throw new SiteSaid('not a public https address');
         const response = await fetch(url.toString(), { redirect: 'manual', signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; data preview)' } });
         if (response.status >= 300 && response.status < 400) {
             await response.body?.cancel();
             url = openAddress(response.headers.get('Location') || '', url.toString());
             continue;
         }
-        if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error(`the site answered ${response.status}`); }
+        if (!response.ok || !response.body) { await response.body?.cancel(); throw new SiteSaid(response.status >= 500 ? `${NO_ANSWER} (${response.status})` : `the site answered ${response.status}`); }
         const chunks: Uint8Array[] = [];
         let size = 0, whole = false;
         const reader = response.body.getReader();
@@ -321,7 +328,7 @@ const readOpen = async (address: string): Promise<{ text: string, whole: boolean
         }
         return { text, whole };
     }
-    throw new Error('too many redirects');
+    throw new SiteSaid('too many redirects');
 };
 
 /** How a data file looks: its first and last lines, for code that has to read it. */
@@ -338,11 +345,15 @@ export const peek = async (address: string): Promise<string> => {
 const tryOut = async (env: OAuthEnv, uid: string, code: string, urls: string[]): Promise<Trial> => {
     const key = await userKey(env, uid, 'e2b');
     if (!key) return { state: 'nokey' };
+    const down: string[] = [];
     const data = await dataFor(urls.slice(0, MAX_PEEKS), async url => {
-        const { text, whole } = await readOpen(url);
+        const { text, whole } = await readOpen(url).catch(error => {
+            if (String(error).includes(NO_ANSWER)) down.push(url);
+            throw error;
+        });
         return whole ? text : null;
     });
-    return readTrial(await runOffline(key, trialProgram(code, data), TRIAL_SECONDS));
+    return { ...readTrial(await runOffline(key, trialProgram(code, data), TRIAL_SECONDS)), down };
 };
 
 /** What a bot may do on the account of the person it answers. */

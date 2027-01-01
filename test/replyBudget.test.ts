@@ -38,20 +38,23 @@ const streamed = (message: any): Response => {
 };
 
 /** Each model is down or plays its script; drafts show through the text before the call. */
-const reply = async (code: string, models: Record<string, 'down' | 'works'>, limit = '50', doStep?: DoStep) => {
+const reply = async (code: string, models: Record<string, 'down' | 'works' | 'mute'>, limit = '50', doStep?: DoStep, silentSite = false) => {
     vi.useFakeTimers();
-    const spent: string[] = [], tried: any[] = [], posted: string[] = [], asked: any[] = [], toolAnswers: string[] = [];
+    const spent: string[] = [], tried: any[] = [], posted: string[] = [], asked: any[] = [], toolAnswers: string[] = [], contexts: string[] = [];
     const messages = Array.from({ length: 30 }, (_, i) => ({ authorId: 'u', authorName: 'Анна', channelId: 'c', content: `Сообщение ${i} `.repeat(60), timestamp: i + 1 }));
     messages.push({ authorId: 'u', authorName: 'Анна', channelId: 'c', content: `@Бот посчитай ${URL_A} и ${URL_B}, сохрани result.png`, timestamp: 100 });
     answer = async (url, init) => {
         const path = url.split('?')[0], body = typeof init.body === 'string' && init.body.startsWith('{') ? JSON.parse(init.body) : {};
         spent.push(`${init.method || 'GET'} ${path.split('/documents').pop()}`);
-        if (url.includes('openrouter.ai') && path.endsWith('/models')) return Response.json({ data: [] });
+        if (url.includes('openrouter.ai') && path.endsWith('/models')) return Response.json({ data: [{ id: 'third:free', context_length: 128000, supported_parameters: ['tools', 'response_format'] }] });
         if (path.endsWith('/chat/completions')) {
-            if (models[body.model] !== 'works') return new Response('{"error":{"message":"busy"}}', { status: 503 });
+            // Writes the code and then never answers about it.
+            if (models[body.model] === 'mute' && String(body.messages[0].content).startsWith('KAGGLE_CODE_REVIEW')) return new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason)));
+            if (!['works', 'mute'].includes(models[body.model])) return new Response('{"error":{"message":"busy"}}', { status: 503 });
             const first = String(body.messages[0].content);
             const last = body.messages.at(-1);
             let message: any = { content: 'Готово.' };
+            if (body.tools) contexts.push(JSON.stringify(body.messages));
             if (first.startsWith('KAGGLE_CODE_REVIEW')) message = { content: '{"problems":[]}' };
             else if (last.role === 'tool') toolAnswers.push(String(last.content));
             else if (body.tools) message = { content: 'Запускаю.', tool_calls: [{ id: '1', type: 'function', function: { name: 'kaggle_run', arguments: JSON.stringify({ title: 'x', code, machine: 'cpu', internet: true }) } }] };
@@ -72,9 +75,9 @@ const reply = async (code: string, models: Record<string, 'down' | 'works'>, lim
         if (method === 'initialize') return Response.json({ jsonrpc: '2.0', id, result: {} });
         if (method === 'tools/list') return Response.json({ jsonrpc: '2.0', id, result: { tools: ['kaggle_run', 'kaggle_peek', 'kaggle_try'].map(name => ({ name })) } });
         if (method !== 'tools/call') return new Response(null, { status: 202 });
-        if (params.name === 'kaggle_peek') { await fetch(params.arguments.url); return said('1,2'); }
+        if (params.name === 'kaggle_peek') { await fetch(params.arguments.url); return silentSite ? Response.json({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'the site did not answer (522)' }] } }) : said('1,2'); }
         // As the real one: a sandbox is made, used and deleted.
-        if (params.name === 'kaggle_try') { tried.push(params.arguments); for (const step of ['create', 'run', 'delete']) await fetch(`https://e2b.test/${step}`); return said('{"state":"passed","files":["result.png"]}'); }
+        if (params.name === 'kaggle_try') { tried.push(params.arguments); for (const step of ['create', 'run', 'delete']) await fetch(`https://e2b.test/${step}`); return said(silentSite ? JSON.stringify({ state: 'unavailable', error: `trial: no access to ${URL_A}`, down: [URL_A] }) : '{"state":"passed","files":["result.png"]}'); }
         return said('Started');
     };
     let outcome: any;
@@ -85,7 +88,7 @@ const reply = async (code: string, models: Record<string, 'down' | 'works'>, lim
     ).then(o => { outcome = o; }, e => { outcome = e; });
     for (let i = 0; i < 1300 && outcome === undefined; i++) await vi.advanceTimersByTimeAsync(1000);
     await running;
-    return { outcome, spent, tried, posted, toolAnswers, check: asked[0]?.check ? JSON.parse(asked[0].check.stringValue) : undefined, asked: asked.length };
+    return { outcome, spent, tried, posted, toolAnswers, contexts, check: asked[0]?.check ? JSON.parse(asked[0].check.stringValue) : undefined, asked: asked.length };
 };
 
 it('keeps enough requests for a trial when the first model is down', async () => {
@@ -96,6 +99,22 @@ it('keeps enough requests for a trial when the first model is down', async () =>
     expect(toolAnswers[0]).toContain('not a refusal');
     expect(posted).toEqual(['Готово.']);
     expect(spent.length).toBeLessThanOrEqual(50);
+});
+
+it('asks a third model about the code when the person\'s own are silent', async () => {
+    const { outcome, check, spent, posted } = await reply(CODE, { 'second:free': 'mute', 'third:free': 'works' });
+    expect([outcome, posted]).toEqual([{ ok: true }, ['Готово.']]);
+    expect(check).toMatchObject({ reviewed: true, trial: 'passed' });
+    expect(spent.length).toBeLessThanOrEqual(50);
+});
+
+it('tells the bot and the person that the site with the data is silent', async () => {
+    const { outcome, check, contexts } = await reply(CODE, { 'second:free': 'works' }, '50', undefined, true);
+    expect(outcome).toEqual({ ok: true });
+    expect(contexts[0]).toContain('do not write the script');
+    expect(check).toMatchObject({ trial: 'unavailable', down: [URL_A] });
+    // Said once, in plain words, and not again as an error of the sandbox.
+    expect(check.why).toBeUndefined();
 });
 
 it('says so when none are left for a trial', async () => {

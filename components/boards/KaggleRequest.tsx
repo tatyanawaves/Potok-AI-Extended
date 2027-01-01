@@ -21,6 +21,7 @@ const TEXT = {
         nobudget: 'Пробного прогона не было: у этого ответа не осталось запросов к серверу. Код может остановиться с ошибкой.',
         onkaggle: 'Пробного прогона не было: расчёт на видеокарте, TPU или с наборами данных Kaggle можно проверить только на Kaggle.',
         unasked: 'Пробного прогона не было: код этого бота не запускается без вашего разрешения.',
+        down: 'Сайт с данными сейчас не отвечает:', stops: 'Пока он не откроется, расчёт остановится на чтении данных. Лучше отклонить запрос и попросить бота позже.',
         why: 'Причина',
         nokey: 'Пробного прогона не было: для него нужен ваш ключ E2B (Настройки → «Песочницы кода»). Код может остановиться с ошибкой.',
         wait: 'На ответ есть 4 минуты. Потом ничего не запустится, и бота можно будет попросить ещё раз.'
@@ -40,6 +41,7 @@ const TEXT = {
         nobudget: 'There was no trial run: this reply had no server requests left for it. The code may stop with an error.',
         onkaggle: 'There was no trial run: work on a graphics card, a TPU or Kaggle datasets can only be tried on Kaggle.',
         unasked: 'There was no trial run: this bot’s code does not run without your permission.',
+        down: 'The site with the data does not answer now:', stops: 'Until it opens, the run will stop at reading the data. Better to deny this and ask the bot later.',
         why: 'Reason',
         nokey: 'There was no trial run: it needs your E2B key (Settings → “Code sandboxes”). The code may stop with an error.',
         wait: 'You have 4 minutes to answer. After that nothing starts, and you can ask the bot again.'
@@ -59,6 +61,7 @@ const TEXT = {
         nobudget: 'Сынақ іске қосу болған жоқ: бұл жауапта серверге сұраулар қалмады. Код қатемен тоқтауы мүмкін.',
         onkaggle: 'Сынақ іске қосу болған жоқ: бейнекартадағы, TPU-дағы немесе Kaggle деректер жинақтары бар есептеуді тек Kaggle-да тексеруге болады.',
         unasked: 'Сынақ іске қосу болған жоқ: бұл боттың коды сіздің рұқсатыңызсыз іске қосылмайды.',
+        down: 'Деректер сайты қазір жауап бермейді:', stops: 'Ол ашылғанша, есептеу деректерді оқу кезінде тоқтайды. Сұраудан бас тартып, боттан кейінірек сұраған дұрыс.',
         why: 'Себебі',
         nokey: 'Сынақ іске қосу болған жоқ: оған сіздің E2B кілтіңіз керек (Баптаулар → «Код құмсалғыштары»). Код қатемен тоқтауы мүмкін.',
         wait: 'Жауап беруге 4 минут бар. Одан кейін ештеңе іске қосылмайды, боттан қайта сұрауға болады.'
@@ -87,6 +90,11 @@ const KaggleRequest: React.FC<{ bot: string, args: Record<string, any>, check?: 
             <p className="text-sm"><b className="text-indigo-300">{bot}</b> {t.wants} {t.ask}</p>
             {timed && <p>{t.wait}</p>}
             {status && !status.connected && <p role="alert" className="text-amber-200">{t.off}</p>}
+            {check?.down && check.down.length > 0 && <div role="alert" className="text-amber-200 px-3 py-2 rounded-lg bg-amber-950/30 border border-amber-500/30 space-y-1">
+                <p>{t.down}</p>
+                <ul className="list-disc pl-4 space-y-1">{check.down.map(url => <li key={url} className="break-all">{url}</li>)}</ul>
+                <p>{t.stops}</p>
+            </div>}
             {check && check.problems.length > 0 && <div role="alert" className="text-amber-200 px-3 py-2 rounded-lg bg-amber-950/30 border border-amber-500/30 space-y-1">
                 <p>{t.faults}</p>
                 <ul className="list-disc pl-4 space-y-1">{check.problems.map((p, i) => <li key={i} className="break-words">{p}</li>)}</ul>

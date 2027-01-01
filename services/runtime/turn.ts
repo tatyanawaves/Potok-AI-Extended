@@ -1,12 +1,12 @@
 import { AskedRun, KAGGLE_RUN, askedRun } from '../kaggleCore';
 import {
-    CodeCheck, KAGGLE_PEEK, KAGGLE_RULE, KAGGLE_TRY, Trial, isUnfinished, notAsked, trialFaults, trialIn, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
+    CodeCheck, NO_ANSWER, unreadable, KAGGLE_PEEK, KAGGLE_RULE, KAGGLE_TRY, Trial, isUnfinished, notAsked, trialFaults, trialIn, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
 } from '../kaggleCheck';
 import { alwaysAsked } from '../toolPermissions';
 import { AISettings, BoardMember, TerminalEntry, TokenUsage } from '../../types';
 import { addUsage, EMPTY_USAGE, tokenDetailOf } from '../usage';
 import { toOpenAITools, McpConnection, McpTool } from '../mcp';
-import { complete, ChatMessage, isFatalProviderError, modelOf, extractJson, Completion } from '../llm';
+import { spareModels, complete, ChatMessage, isFatalProviderError, modelOf, extractJson, Completion } from '../llm';
 import { memoryBlock, selectTools, clip } from '../memoryCore';
 import { untrusted, DATA_POLICY } from '../untrusted';
 import { imagesToShow, withPictures, refusedImages, withoutPictures } from '../vision';
@@ -58,11 +58,14 @@ export const SHORTENED_RESULT_CHARS = 700;
  */
 export const reasoningFor = (round: number): 'low' | 'minimal' => round === 0 ? 'low' : 'minimal';
 
-/** A review and a trial that take longer are done without: a whole reply on the server has a deadline. */
+/** A trial that takes longer is done without: a whole reply on the server has a deadline. */
 const CHECK_TIMEOUT_MS = 120_000;
-/** The first model asked to review gets this much of it, the rest is for a second one. */
-const FIRST_REVIEW_MS = 70_000;
-/** A model that has not begun by then is taken for silent, and another is asked. */
+/** The same for a review, all its reviewers together. */
+const REVIEW_MS = 150_000;
+/** After this long without an answer another model is asked too, and the first answer counts. */
+const NEXT_REVIEWER_MS = 40_000;
+const MAX_REVIEWERS = 4;
+/** A streaming model that has not begun by then is taken for silent. */
 const REVIEW_SILENCE_MS = 35_000;
 /** Code is not sent back later than this into a reply, so that the person still has time to answer. */
 const REWRITE_UNTIL_MS = 480_000;
@@ -442,10 +445,16 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const asked = [...memory.window.filter(m => !m.isAgentReply && m.authorId !== agent.id).map(m => m.content), ...(set ? [set] : [])];
     const mayRun = offered.some(tool => tool.name === KAGGLE_RUN);
     const dataAt = [...new Set([...asked].reverse().flatMap(addressesIn))].slice(0, MAX_PEEKS);
+    /** Data whose site was silent when the turn began. */
+    const silentSites: string[] = [];
     const samples = mayRun && peekAt && dataAt.length ? (await apart('data', () => Promise.all(
         dataAt.map(async url => {
             const seen = await store.mcp.call(peekAt!, KAGGLE_PEEK, { url })
-                .catch(error => `Could not be read from here (${error instanceof Error ? error.message : String(error)}). It may still open on Kaggle.`);
+                .catch(error => {
+                    const reason = error instanceof Error ? error.message : String(error);
+                    if (reason.includes(NO_ANSWER)) silentSites.push(url);
+                    return unreadable(reason);
+                });
             return untrusted(`beginning and end of ${url}`, clip(seen, MAX_TOOL_RESULT_LENGTH));
         })
     ))).join('\n') : '';
@@ -534,7 +543,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     /** The model that last answered: after a switch, not the one the bot is set to, which may be silent still. */
     let writer = model;
     /** Another person's bot, or a wish to be asked about every tool, means no trial: it would run unasked. */
-    const tryCode = async (run: AskedRun): Promise<{ state: NonNullable<CodeCheck['trial']>, error?: string, files?: string[] } | undefined> => {
+    const tryCode = async (run: AskedRun): Promise<{ state: NonNullable<CodeCheck['trial']>, error?: string, files?: string[], down?: string[] } | undefined> => {
         if (!tryAt) return undefined;
         if (foreign || toolPolicy !== 'auto') return { state: 'unasked' };
         if (run.machine !== 'cpu' || run.datasets.length) return { state: 'onkaggle' };
@@ -548,30 +557,56 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     /** Remarks of the first model that gives any answer worth reading; null when none did. */
     const reviewCode = async (prompt: string, signal?: AbortSignal): Promise<{ remarks: string[] | null, why: string }> => {
         const silent: string[] = [];
-        const until = Date.now() + CHECK_TIMEOUT_MS;
-        const reviewers = [...new Set([writer, settings.fallbackModel?.trim() || model, model])].slice(0, 2);
-        for (const [i, reviewer] of reviewers.entries()) {
-            const left = Math.min(until - Date.now(), i === 0 && reviewers.length > 1 ? FIRST_REVIEW_MS : CHECK_TIMEOUT_MS);
-            if (left < 10_000 || (settings.budget && settings.budget.left() < BUDGET_RESERVE + 2)) break;
+        const stop = new AbortController();
+        const halt = () => stop.abort();
+        const late = setTimeout(halt, REVIEW_MS);
+        signal?.addEventListener('abort', halt);
+        let remarks: string[] | null = null;
+        let tellFound = () => { };
+        const found = new Promise<void>(resolve => { tellFound = resolve; });
+        const ask = async (reviewer: string, first: boolean) => {
             const asking = Date.now();
-            const limit = AbortSignal.timeout(left);
             const answer = await complete({
                 messages: [{ role: 'user', content: prompt }],
-                // Streamed, so that silence is told from slow thinking.
-                model: reviewer, single: true, temperature: 0.1, json: true, maxTokens: 6000, reasoning: i === 0 ? 'medium' : 'low', timeoutMs: REVIEW_SILENCE_MS, onDelta: () => { },
-                signal: signal ? AbortSignal.any([signal, limit]) : limit
+                // Streamed where it can be, so that silence is told from slow thinking; a whole answer has all the time there is.
+                model: reviewer, single: true, temperature: 0.1, json: true, maxTokens: 6000, reasoning: first ? 'medium' : 'low',
+                timeoutMs: settings.wholeAnswers ? REVIEW_MS : REVIEW_SILENCE_MS, onDelta: () => { }, signal: stop.signal
             }, settings).catch(error => {
-                if (signal?.aborted) throw error;
+                if (remarks) return null;
                 console.warn(`[Kaggle] Code not reviewed by ${reviewer}:`, error);
-                silent.push(`${reviewer}: ${limit.aborted ? `${Math.round((Date.now() - asking) / 1000)} s` : error instanceof Error ? error.message : String(error)}`);
+                silent.push(`${reviewer}: ${stop.signal.aborted ? `${Math.round((Date.now() - asking) / 1000)} s` : error instanceof Error ? error.message : String(error)}`);
                 return null;
             });
-            if (answer) usage = addUsage(usage, answer.usage);
-            const remarks = readReview(extractJson(answer?.content));
-            if (remarks) return { remarks, why: '' };
-            if (answer) silent.push(`${reviewer}: not JSON`);
+            if (!answer) return;
+            usage = addUsage(usage, answer.usage);
+            const read = readReview(extractJson(answer.content));
+            if (!read) silent.push(`${reviewer}: not JSON`);
+            else if (!remarks) { remarks = read; tellFound(); }
+        };
+        const own = [...new Set([writer, settings.fallbackModel?.trim() || model, model])];
+        let spare: string[] | undefined;
+        const asked: Promise<void>[] = [];
+        try {
+            for (let i = 0; i < MAX_REVIEWERS && !remarks && !stop.signal.aborted; i++) {
+                // Past the second, only what a trial and the question to the person do not need.
+                if (settings.budget && settings.budget.left() < (i < 2 ? BUDGET_RESERVE + 2 : TRIAL_NEEDS)) break;
+                if (i >= own.length) spare ??= (await spareModels(settings)).filter(id => !own.includes(id));
+                const reviewer = own[i] ?? spare?.[i - own.length];
+                if (!reviewer) break;
+                const one = ask(reviewer, i === 0);
+                asked.push(one);
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                await Promise.race([one, found, new Promise(resolve => { timer = setTimeout(resolve, NEXT_REVIEWER_MS); })]);
+                clearTimeout(timer);
+            }
+            await Promise.race([Promise.all(asked), found]);
+        } finally {
+            clearTimeout(late);
+            signal?.removeEventListener('abort', halt);
+            stop.abort();
         }
-        return { remarks: null, why: silent.join('; ') };
+        signal?.throwIfAborted();
+        return { remarks, why: remarks ? '' : silent.join('; ') };
     };
     /** Code for Kaggle against the task, the plan and the data, and tried where it can do no harm, before a person is asked. */
     const checkCode = async (run: AskedRun): Promise<CodeCheck> => {
@@ -585,11 +620,15 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         ]);
         // A trial that got to the files knows better than a search for their names.
         const cut = trial?.state !== 'passed' && isUnfinished(run.code, task);
-        const reasons = [trial?.state === 'unavailable' ? trial.error : '', why].filter(Boolean).join('; ');
+        // A trial looks again, minutes after the first look.
+        const down = (trial?.down ?? silentSites).filter(url => run.code.includes(url));
+        const noVerdict = trial?.state === 'unavailable' && !down.some(url => trial.error?.includes(url)) ? trial.error : '';
+        const reasons = [noVerdict, why].filter(Boolean).join('; ');
         return {
             problems: [...faults, ...trialFaults(trial as Trial | undefined, task, settings.language), ...(remarks ?? [])], reviewed: remarks !== null,
             ...(trial ? { trial: trial.state } : {}),
             ...(reasons ? { why: clip(reasons, 400) } : {}),
+            ...(down.length ? { down } : {}),
             ...(cut || trial?.state === 'failed' ? { unfit: true as const } : {})
         };
     };

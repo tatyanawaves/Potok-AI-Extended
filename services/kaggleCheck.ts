@@ -23,6 +23,8 @@ export interface Trial {
     state: 'passed' | 'failed' | 'unfinished' | 'unavailable' | 'nokey';
     error?: string;
     files?: string[];
+    /** Data files whose site did not answer, so the script had to do without them; missing when nobody looked. */
+    down?: string[];
 }
 
 export interface CodeCheck {
@@ -33,9 +35,19 @@ export interface CodeCheck {
     trial?: Trial['state'] | 'nobudget' | 'onkaggle' | 'unasked';
     /** In the service's words, why there was no trial or no review. */
     why?: string;
+    /** Data the code reads from a site that does not answer now. */
+    down?: string[];
     /** Shown to be useless: cut short, or stopped in the trial. Nobody is asked about it. */
     unfit?: true;
 }
+
+/** How the service says that a site is silent or broken, as opposed to refusing us. */
+export const NO_ANSWER = 'the site did not answer';
+
+/** For the bot in place of a file's lines, before it writes anything. */
+export const unreadable = (reason: string): string => reason.includes(NO_ANSWER)
+    ? `Not available now: ${reason}. A run on Kaggle would stop at this file too. If the task needs it, do not write the script and do not call ${KAGGLE_RUN}: say which address does not answer and that you can be asked again when it opens. Go on only if the person knows the site is down and asked for the script anyway.`
+    : `Could not be read from here (${reason}). It may still open on Kaggle.`;
 
 /** Addresses of data in what people wrote, the first ones first. */
 export const addressesIn = (text: string): string[] =>

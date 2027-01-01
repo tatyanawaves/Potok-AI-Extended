@@ -252,6 +252,10 @@ export const openRouterFreeModels = (): Promise<FreeModel[]> => {
     return freeModels;
 };
 
+/** Free models that could read a long text and answer in JSON, for when the person's own are silent. */
+export const spareModels = async (settings?: AISettings): Promise<string[]> => baseUrlOf(settings).includes('openrouter.ai')
+    ? (await openRouterFreeModels()).filter(m => m.json && m.contextLength >= 64_000).map(m => m.id) : [];
+
 /** Today's free-model allowance on an OpenRouter key, or null elsewhere or when unknown. */
 export const openRouterQuota = async (settings?: AISettings): Promise<{ used: number, limit: number, remaining: number } | null> => {
     if (!baseUrlOf(settings).includes('openrouter.ai') || !settings?.openRouterKey) return null;
