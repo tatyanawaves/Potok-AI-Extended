@@ -124,16 +124,16 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, TaskParams> {
 
 /**
  * One server reply to a mention (./botReplies), run as a Workflow so it is
- * not tied to the request that asked for it. A single step, never retried:
- * it posts messages, and a retry would post them twice.
+ * not tied to the request that asked for it. Its pieces are steps, each with
+ * its own processor time, never retried: they post messages, and a retry
+ * would post them twice.
  */
 export class BotReplyWorkflow extends WorkflowEntrypoint<Env, ReplyParams> {
     async run(event: Readonly<WorkflowEvent<ReplyParams>>, step: WorkflowStep): Promise<unknown> {
         const params = event.payload;
-        return step.do('reply', { retries: { limit: 0, delay: 0 }, timeout: '22 minutes' }, async () => {
-            const secrets = await open<ReplySecrets>(params.sealed, sealingSecret(this.env));
-            const tokens = new TokenSource(firestoreConfig(this.env), secrets.refreshToken || '');
-            return plain(await runBotReply(this.env, params, secrets, tokens, request => worker.fetch(request, this.env)));
-        });
+        const secrets = await open<ReplySecrets>(params.sealed, sealingSecret(this.env));
+        const tokens = new TokenSource(firestoreConfig(this.env), secrets.refreshToken || '');
+        return plain(await runBotReply(this.env, params, secrets, tokens, request => worker.fetch(request, this.env),
+            (name, work) => step.do(name, { retries: { limit: 0, delay: 0 }, timeout: '22 minutes' }, async () => { await work(); return true; })));
     }
 }

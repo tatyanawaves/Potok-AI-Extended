@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { runBotReply } from '../worker/src/botReplies';
+import { runBotReply, REPLY_DEADLINE_MS, type DoStep } from '../worker/src/botReplies';
 import { toFields } from '../worker/src/firestoreRest';
 
 /**
@@ -38,7 +38,7 @@ const streamed = (message: any): Response => {
 };
 
 /** Each model is down or plays its script; drafts show through the text before the call. */
-const reply = async (code: string, models: Record<string, 'down' | 'works'>, limit = '50') => {
+const reply = async (code: string, models: Record<string, 'down' | 'works'>, limit = '50', doStep?: DoStep) => {
     vi.useFakeTimers();
     const spent: string[] = [], tried: any[] = [], posted: string[] = [], asked: any[] = [], toolAnswers: string[] = [];
     const messages = Array.from({ length: 30 }, (_, i) => ({ authorId: 'u', authorName: 'Анна', channelId: 'c', content: `Сообщение ${i} `.repeat(60), timestamp: i + 1 }));
@@ -81,7 +81,7 @@ const reply = async (code: string, models: Record<string, 'down' | 'works'>, lim
     const running = runBotReply(
         { FIREBASE_PROJECT_ID: 'p', FIREBASE_WEB_API_KEY: 'k', SUBREQUEST_LIMIT: limit } as any,
         { uid: 'u', boardId: 'b', channelId: 'c', channelName: 'c', mentions: ['Бот'], toolPolicy: 'auto', selfOrigin: SELF, settings: { openRouterModel: 'first:free', fallbackModel: 'second:free', language: 'ru' } },
-        { apiKey: 'k' }, { get: async () => 't' }, tools
+        { apiKey: 'k' }, { get: async () => 't' }, tools, doStep
     ).then(o => { outcome = o; }, e => { outcome = e; });
     for (let i = 0; i < 1300 && outcome === undefined; i++) await vi.advanceTimersByTimeAsync(1000);
     await running;
@@ -107,4 +107,31 @@ it('sends unfinished code back and still answers within its requests', async () 
     const { outcome, asked, spent, posted } = await reply(`rows = get("${URL_A}")\nprint(len(rows))`, { 'second:free': 'works' });
     expect([outcome, asked, posted]).toEqual([{ ok: true }, 0, ['Готово.']]);
     expect(spent.length).toBeLessThanOrEqual(50);
+});
+
+it('goes in steps, each on its own, and posts nothing twice when they are replayed', async () => {
+    const names: string[] = [];
+    let running = 0, nested = 0;
+    const result = await reply(CODE, { 'second:free': 'works' }, '50', async (name, work) => {
+        names.push(name);
+        if (name.endsWith('-post') && running) nested++;
+        running++;
+        try { await work(); } finally { running--; }
+    });
+    expect([result.outcome, result.posted, result.tried.length, nested]).toEqual([{ ok: true }, ['Готово.'], 1, 0]);
+    for (const part of ['start', 'history', 'summary', 'tools', 'data', 'model', 'trial', 'review', 'ask', 'post', 'finish']) expect(names.some(n => n.endsWith(`-${part}`)), part).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+    // After a restart Cloudflare answers for finished steps without running them: the memory is gone.
+    const replayed = await reply(CODE, { 'second:free': 'works' }, '50', async () => true);
+    expect([replayed.outcome instanceof Error, replayed.posted, replayed.spent]).toEqual([true, [], []]);
+});
+
+it('leaves a note when the time is over in the middle of a step', async () => {
+    const stuck = await reply(CODE, { 'second:free': 'works' }, '50', async (name, work) => {
+        if (name.endsWith('-data')) vi.setSystemTime(Date.now() + REPLY_DEADLINE_MS);
+        await work();
+    });
+    expect(stuck.outcome).toEqual({ ok: false, error: 'deadline' });
+    expect(stuck.posted).toHaveLength(1);
+    expect(stuck.posted[0]).toContain('20');
 });

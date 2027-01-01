@@ -12,6 +12,7 @@ import { untrusted, DATA_POLICY } from '../untrusted';
 import { imagesToShow, withPictures, refusedImages, withoutPictures } from '../vision';
 import { isBot, mentionableName } from '../mentions';
 import { AgentStore } from './store';
+import type { Apart } from './memory';
 import { loadTurnMemory, fileNote, findNotes, findKnowledge } from './memory';
 import { knowledgeBlock, citationOf, CITE_RULE, NO_PASSAGE_RULE } from '../knowledgeCore';
 import { terminalEntryOf, capEntries } from '../terminal';
@@ -351,9 +352,15 @@ export interface TurnOptions {
     confirmDestructive?: boolean;
     onToolCall?: (toolName: string) => void;
     signal?: AbortSignal;
+    apart?: Apart;
     /** The reply as the model writes it, round by round; see CompletionRequest.onDelta. */
     onDelta?: (textSoFar: string) => void;
 }
+
+export type { Apart };
+
+const apartOf = (options: { apart?: Apart, signal?: AbortSignal }): Apart =>
+    options.apart ?? ((_name, work) => work(options.signal));
 
 export interface TurnResult {
     reply: string;
@@ -369,12 +376,13 @@ export interface TurnResult {
 export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const {
         store, agent, boardId, channelId, channelName, settings,
-        discussion, assignment, toolPolicy = 'auto', approveTool, confirmDestructive, onToolCall, signal, onDelta
+        discussion, assignment, toolPolicy = 'auto', approveTool, confirmDestructive, onToolCall, onDelta
     } = options;
+    const apart = apartOf(options);
 
     const focus = assignment?.instruction || discussion?.task || '';
     const [memory, brief] = await Promise.all([
-        loadTurnMemory(store, settings, boardId, channelId, focus), loadBrief(store, boardId)
+        loadTurnMemory(store, settings, boardId, channelId, focus, apart), apart('brief', () => loadBrief(store, boardId))
     ]);
 
     // Connect every server; a dead one must not silence the bot. Servers are
@@ -397,7 +405,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
 
     if (toolPolicy !== 'off' && !toolsBlocked) {
         const urls = toolServersOf(agent).map(url => boardScoped(url, boardId));
-        const connections = await Promise.allSettled(urls.map(url => store.mcp.connect(url)));
+        const connections = await apart('tools', () => Promise.allSettled(urls.map(url => store.mcp.connect(url))));
         connections.forEach((outcome, i) => {
             if (outcome.status === 'fulfilled') {
                 for (const tool of outcome.value.tools) {
@@ -434,13 +442,13 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const asked = [...memory.window.filter(m => !m.isAgentReply && m.authorId !== agent.id).map(m => m.content), ...(set ? [set] : [])];
     const mayRun = offered.some(tool => tool.name === KAGGLE_RUN);
     const dataAt = [...new Set([...asked].reverse().flatMap(addressesIn))].slice(0, MAX_PEEKS);
-    const samples = mayRun && peekAt ? (await Promise.all(
+    const samples = mayRun && peekAt && dataAt.length ? (await apart('data', () => Promise.all(
         dataAt.map(async url => {
             const seen = await store.mcp.call(peekAt!, KAGGLE_PEEK, { url })
                 .catch(error => `Could not be read from here (${error instanceof Error ? error.message : String(error)}). It may still open on Kaggle.`);
             return untrusted(`beginning and end of ${url}`, clip(seen, MAX_TOOL_RESULT_LENGTH));
         })
-    )).join('\n') : '';
+    ))).join('\n') : '';
 
     const system = buildSystemPrompt(agent, channelName, {
         discussion, assignment, externalTools: toolOwner.size > 0
@@ -454,21 +462,22 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     if (context) messages.push({ role: 'user', content: context });
     // Pictures on the newest messages go to the model as pictures.
     const pictures = new Map<unknown, string[]>();
-    if (store.readAttachmentDataUrl) {
-        await Promise.all(imagesToShow(memory.window).map(async ({ message, image }) => {
+    const images = store.readAttachmentDataUrl ? imagesToShow(memory.window) : [];
+    if (images.length) {
+        await apart('pictures', () => Promise.all(images.map(async ({ message, image }) => {
             const url = await store.readAttachmentDataUrl!(image.key, image.contentType).catch(() => null);
             if (url) pictures.set(message, [...(pictures.get(message) || []), url]);
-        }));
+        })));
     }
     // A message in this bot's name is its own past reply only if the server
     // signed it; anyone on the board could have written an unsigned one. What
     // the runner's own account posted needs no signature: replies made in their
     // tab (a meeting, a Kaggle run) were shown to the bot as forgeries.
     const forged = new Set<unknown>();
-    if (store.isAuthentic) {
-        await Promise.all(memory.window
-            .filter(m => m.authorId === agent.id && m.postedBy && m.postedBy !== store.scope)
-            .map(async m => { if (!(await store.isAuthentic!(m).catch(() => false))) forged.add(m); }));
+    const unproven = store.isAuthentic ? memory.window.filter(m => m.authorId === agent.id && m.postedBy && m.postedBy !== store.scope) : [];
+    if (unproven.length) {
+        await apart('signatures', () => Promise.all(unproven
+            .map(async m => { if (!(await store.isAuthentic!(m).catch(() => false))) forged.add(m); })));
     }
     for (const msg of memory.window) {
         const text = forged.has(msg)
@@ -537,7 +546,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
             .finally(() => clearTimeout(timer));
     };
     /** Remarks of the first model that gives any answer worth reading; null when none did. */
-    const reviewCode = async (prompt: string): Promise<{ remarks: string[] | null, why: string }> => {
+    const reviewCode = async (prompt: string, signal?: AbortSignal): Promise<{ remarks: string[] | null, why: string }> => {
         const silent: string[] = [];
         const until = Date.now() + CHECK_TIMEOUT_MS;
         const reviewers = [...new Set([writer, settings.fallbackModel?.trim() || model, model])].slice(0, 2);
@@ -570,7 +579,10 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         // “Correct it and run again” means little without what was asked before.
         const whole = set ? task : asked.slice(-3).join('\n\n');
         const faults = codeFaults(run, task, settings.language);
-        const [trial, { remarks, why }] = await Promise.all([tryCode(run), reviewCode(reviewPrompt(run, whole, brief, samples, settings.language))]);
+        const [trial, { remarks, why }] = await Promise.all([
+            apart('trial', () => tryCode(run)),
+            apart('review', signal => reviewCode(reviewPrompt(run, whole, brief, samples, settings.language), signal))
+        ]);
         // A trial that got to the files knows better than a search for their names.
         const cut = trial?.state !== 'passed' && isUnfinished(run.code, task);
         const reasons = [trial?.state === 'unavailable' ? trial.error : '', why].filter(Boolean).join('; ');
@@ -623,13 +635,13 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         }
         let completion: Completion;
         try {
-            completion = await complete({ messages, tools: offer, model: settings.wholeAnswers ? writer : model, temperature, signal, onDelta, reasoning: rewriting ? 'low' : reasoningFor(round), ...codeTime }, settings);
+            completion = await apart('model', signal => complete({ messages, tools: offer, model: settings.wholeAnswers ? writer : model, temperature, signal, onDelta, reasoning: rewriting ? 'low' : reasoningFor(round), ...codeTime }, settings));
         } catch (error) {
             // A model without vision: the same request, the pictures replaced by a note.
             if (!pictures.size || !refusedImages(error)) throw error;
             pictures.clear();
             messages.splice(0, messages.length, ...withoutPictures(messages));
-            completion = await complete({ messages, tools: offer, model: settings.wholeAnswers ? writer : model, temperature, signal, onDelta, ...codeTime }, settings);
+            completion = await apart('model', signal => complete({ messages, tools: offer, model: settings.wholeAnswers ? writer : model, temperature, signal, onDelta, ...codeTime }, settings));
         }
         usage = addUsage(usage, completion.usage);
         writer = completion.asked ?? writer;
@@ -677,7 +689,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                     waitRequest = { seconds, note: String(args.note || '').slice(0, 500) };
                     result = `Paused for ${seconds}s; you will be called again.`;
                 } else if (isBuiltin(call.name)) {
-                    result = await runBuiltin(call.name, args);
+                    result = await apart('tool', () => runBuiltin(call.name, args));
                 } else {
                     const connection = toolOwner.get(call.name);
                     const tool = external.find(t => t.name === call.name);
@@ -709,7 +721,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                         if (!approveTool) {
                             return { role: 'tool', tool_call_id: call.id, content: 'This tool call needs a person to approve it, and no one is here. Continue without it and say so.' };
                         }
-                        const answer = await approveTool(agent.name, call.name, args, foreign ? 'foreign' : undefined, check);
+                        const answer = await apart('ask', () => approveTool(agent.name, call.name, args, foreign ? 'foreign' : undefined, check));
                         if (answer === 'unanswered') {
                             return { role: 'tool', tool_call_id: call.id, content: 'Nobody answered the request in time, so nothing was started. This is not a refusal: do not say that it was declined. Continue without it, say that the time to answer ran out, and that you can be asked again.' };
                         }
@@ -719,7 +731,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                         approvedOnce.add(call.name);
                     }
                     onToolCall?.(call.name);
-                    result = await callWithReconnect(connection, call.name, args, store);
+                    result = await apart('tool', () => callWithReconnect(connection, call.name, args, store));
                 }
                 if (!toolsUsed.includes(call.name)) toolsUsed.push(call.name);
             } catch (error) {
@@ -763,9 +775,10 @@ export interface TurnSummary {
 /** Runs one turn and posts it; a failure is posted instead of the reply. */
 export const runAndPostTurn = async (options: TurnOptions): Promise<TurnSummary> => {
     const { store, agent, boardId, channelId, settings } = options;
+    const apart = apartOf(options);
     try {
         const result = await runBotTurn(options);
-        await store.postMessage({
+        await apart('post', () => store.postMessage({
             channelId, boardId,
             ...(options.threadId ? { threadId: options.threadId } : {}),
             authorId: agent.id,
@@ -779,12 +792,12 @@ export const runAndPostTurn = async (options: TurnOptions): Promise<TurnSummary>
             tokensUsed: result.usage.totalTokens || undefined,
             tokenDetail: tokenDetailOf(result.usage),
             costUsd: result.usage.cost || undefined
-        });
+        }));
         return { bot: agent.name, ok: true, result };
     } catch (error) {
         if ((error as any)?.name === 'AbortError') throw error;
         console.error(`[Agent] ${agent.name} failed:`, error);
-        await store.postMessage({
+        await apart('post', () => store.postMessage({
             channelId, boardId,
             ...(options.threadId ? { threadId: options.threadId } : {}),
             authorId: agent.id,
@@ -793,7 +806,7 @@ export const runAndPostTurn = async (options: TurnOptions): Promise<TurnSummary>
             content: `⚠️ ${say(settings.language).bot.failed(agent.name, error instanceof Error ? error.message : String(error))}`,
             isAgentReply: true,
             modelName: agent.model || modelOf(settings)
-        }).catch(() => { });
+        })).catch(() => { });
         return { bot: agent.name, ok: false, error: error instanceof Error ? error.message : String(error) };
     }
 };
@@ -814,6 +827,7 @@ export interface MentionOptions {
     confirmDestructive?: boolean;
     /** The reply of the bot answering now, as it is written. */
     onDelta?: (botName: string, textSoFar: string) => void;
+    apart?: Apart;
     /** Stops every reply still being written, e.g. when a deadline passes. */
     signal?: AbortSignal;
     /** Answers inside this thread. */

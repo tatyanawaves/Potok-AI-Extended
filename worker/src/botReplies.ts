@@ -20,7 +20,7 @@ import { inLanguage, tell } from './messages';
  */
 
 import type { AISettings, BoardMember } from '../../types';
-import { answerMentions } from '../../services/runtime/turn';
+import { answerMentions, type Apart } from '../../services/runtime/turn';
 import { untilAborted } from '../../services/llm';
 import { McpClient, sameHttpOrigin } from '../../services/mcp';
 import { FirestoreRest, hasPro, TokenSource, restAgentStore } from './firestoreRest';
@@ -114,8 +114,12 @@ export const runBotReply = (
     params: Omit<ReplyParams, 'sealed'>,
     secrets: ReplySecrets,
     tokens: { get(): Promise<string> },
-    selfFetch: (request: Request) => Promise<Response>
-): Promise<ReplyOutcome> => inLanguage(params.settings.language, () => withBudget(limitOf(env), budget => replyWithin(env, params, secrets, tokens, selfFetch, budget)));
+    selfFetch: (request: Request) => Promise<Response>,
+    doStep?: DoStep
+): Promise<ReplyOutcome> => inLanguage(params.settings.language, () => withBudget(limitOf(env), budget => replyWithin(env, params, secrets, tokens, selfFetch, budget, doStep)));
+
+/** Runs a named piece of the reply as a Workflow step. */
+export type DoStep = (name: string, work: () => Promise<void>) => Promise<unknown>;
 
 const replyWithin = async (
     env: TaskEnv,
@@ -123,15 +127,55 @@ const replyWithin = async (
     secrets: ReplySecrets,
     tokens: { get(): Promise<string> },
     selfFetch: (request: Request) => Promise<Response>,
-    budget: Budget
+    budget: Budget,
+    doStep?: DoStep
 ): Promise<ReplyOutcome> => {
     const { uid, boardId, channelId, selfOrigin } = params;
     const rest = new FirestoreRest(firestoreConfig(env), tokens as TokenSource);
-    if (!await hasPro(rest, uid)) return { ok: false, error: tell().proRequired };
-    // The board is read as the caller: a non-member gets nothing.
-    const board = await rest.get(`boards/${boardId}`).catch(() => null);
-    if (!board) return { ok: false, error: tell().noBoard };
-    const members = (board.data.members || []) as BoardMember[];
+    const drafts = draftWriter(rest, boardId, channelId, uid, budget);
+
+    // However slow the models are, the person hears back in bounded time.
+    const endsAt = Date.now() + REPLY_DEADLINE_MS;
+    let steps = 0;
+    /**
+     * A piece of the reply. In a Workflow each is a step: the free plan gives
+     * processor time by the step, and a whole reply needs more than one has.
+     * Results stay in memory and are not recorded, so the board's texts are
+     * not kept there; a run whose memory was lost ends instead of posting twice.
+     * Timers and signals belong to the step that made them.
+     */
+    const within = (until: number): Apart => async (name, work) => {
+        let outcome: { value: any } | { error: unknown } | undefined;
+        const piece = async () => {
+            const stop = new AbortController();
+            const timer = setTimeout(() => stop.abort(), Math.max(0, until - Date.now()));
+            try {
+                // Raced as a whole too: a stuck tool call does not take the signal.
+                outcome = { value: await untilAborted(work(stop.signal), stop.signal) };
+            } catch (error) {
+                outcome = { error };
+            } finally {
+                clearTimeout(timer);
+                if (doStep) await drafts.settle();
+            }
+        };
+        if (doStep) await doStep(`${++steps}-${name}`, () => inLanguage(params.settings.language, () => budget.within(piece)));
+        else await piece();
+        if (!outcome) throw new Error(tell().replyLost);
+        if ('error' in outcome) throw outcome.error;
+        return outcome.value;
+    };
+    const apart = within(endsAt);
+
+    const start = await apart('start', async () => {
+        if (!await hasPro(rest, uid)) return { error: tell().proRequired };
+        // The board is read as the caller: a non-member gets nothing.
+        const board = await rest.get(`boards/${boardId}`).catch(() => null);
+        if (!board) return { error: tell().noBoard };
+        return { members: (board.data.members || []) as BoardMember[], sign: await signerFor(env), isAuthentic: await verifierFor(env) };
+    });
+    if (!start.members) return { ok: false, error: start.error };
+    const { members, sign, isAuthentic } = start;
 
     const mcpTokens = secrets.mcpTokens || {};
     const store = restAgentStore(rest, {
@@ -142,8 +186,7 @@ const replyWithin = async (
         // Replies of different people run side by side in one isolate.
         scope: uid,
         ...fileReaders(selfOrigin, selfFetch, () => tokens.get()),
-        sign: await signerFor(env),
-        isAuthentic: await verifierFor(env)
+        sign, isAuthentic
     });
 
     const settings: AISettings = {
@@ -161,16 +204,13 @@ const replyWithin = async (
     settings.budget = budget;
     settings.wholeAnswers = true;
 
-    const drafts = draftWriter(rest, boardId, channelId, uid, budget);
     const idOf = (name: string) => members.find(m => m.name === name)?.id || name;
-    // However slow the models are, the person hears back in bounded time.
-    const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), REPLY_DEADLINE_MS);
+    /** What is left to do even when the time is over. */
+    const last = within(endsAt + 60_000);
 
     try {
-        // Raced as a whole too: a stuck tool call does not take the signal.
-        await untilAborted(answerMentions({
-            signal: deadline.signal,
+        await answerMentions({
+            apart,
             store, mentions: params.mentions, authorId: uid, boardId, channelId,
             channelName: params.channelName,
             threadId: params.threadId,
@@ -179,20 +219,21 @@ const replyWithin = async (
             approveTool: approvalVia(rest, boardId, uid, undefined, budget),
             confirmDestructive: true,
             onDelta: (botName, text) => drafts.write(idOf(botName), botName, text)
-        }), deadline.signal);
+        });
     } catch (error) {
-        if (!deadline.signal.aborted) throw error;
+        if (Date.now() < endsAt - 1000) throw error;
         // A bot cut off by the deadline leaves a note rather than silence.
-        await store.postMessage({
+        await last('note', () => store.postMessage({
             boardId, channelId, authorId: uid, authorName: 'Potok', authorType: 'human',
             ...(params.threadId ? { threadId: params.threadId } : {}),
             content: tell().replyTimeout(Math.round(REPLY_DEADLINE_MS / 60000))
-        }).catch(() => { });
+        })).catch(() => { });
         return { ok: false, error: 'deadline' };
     } finally {
-        clearTimeout(timer);
-        await drafts.done();
-        await usage.flush().catch(error => console.error('[usage] tally not saved', error));
+        await last('finish', async () => {
+            await drafts.done();
+            await usage.flush().catch(error => console.error('[usage] tally not saved', error));
+        });
     }
     return { ok: true };
 };

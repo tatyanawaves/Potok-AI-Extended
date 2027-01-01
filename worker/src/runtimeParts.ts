@@ -198,6 +198,11 @@ export const draftWriter = (rest: FirestoreRest, boardId: string, channelId: str
             pending.set(botId, { name, text });
             timer ??= setTimeout(flush, DRAFT_EVERY_MS);
         },
+        /** Saves what waits for its turn: a timer must not outlive the step that set it. */
+        settle: async () => {
+            if (timer) { clearTimeout(timer); flush(); }
+            await chain;
+        },
         done: async () => {
             closed = true;
             if (timer) { clearTimeout(timer); timer = null; }

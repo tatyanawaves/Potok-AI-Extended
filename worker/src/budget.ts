@@ -20,6 +20,8 @@ export interface Budget {
     left(): number;
     /** Requests a bot is keeping for a trial of its code; see AISettings.budget. */
     hold?: number;
+    /** Counts `work` in this run too when it is started from elsewhere, as a Workflow step is. */
+    within<T>(work: () => T): T;
 }
 
 /** Workers Free plan; set SUBREQUEST_LIMIT on a paid plan. */
@@ -48,5 +50,5 @@ export const limitOf = (env: { SUBREQUEST_LIMIT?: string }): number => {
 export const withBudget = <T>(limit: number, work: (budget: Budget) => Promise<T>): Promise<T> => {
     install();
     const run = { used: 0 };
-    return meter.run(run, () => work({ left: () => limit - run.used }));
+    return meter.run(run, () => work({ left: () => limit - run.used, within: work => meter.run(run, work) }));
 };

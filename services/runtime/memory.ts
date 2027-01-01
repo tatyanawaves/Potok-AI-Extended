@@ -18,6 +18,9 @@ import { hydrateAttachments } from '../attachmentText';
 const HISTORY_FETCH = 40;
 /** Notes given a vector per recall at most, so an old board catches up gradually. */
 const BACKFILL_BATCH = 32;
+/** Each one saved is a request, and a server run may have only fifty: the rest wait for later replies. */
+const BACKFILL_ON_BUDGET = 3;
+const backfill = (settings: AISettings): number => settings.budget && settings.budget.left() < 200 ? BACKFILL_ON_BUDGET : BACKFILL_BATCH;
 /** After a failed embedding call, keyword search only for this long. */
 const EMBEDDING_COOLDOWN_MS = 10 * 60_000;
 
@@ -82,7 +85,7 @@ export const findNotes = async (
 
     const model = settings.embeddingModel!.trim();
     try {
-        const missing = needsEmbedding(notes, model).slice(0, BACKFILL_BATCH);
+        const missing = needsEmbedding(notes, model).slice(0, backfill(settings));
         const vectors = await embed([query, ...missing.map(n => n.text)], settings);
         const [queryVector, ...noteVectors] = vectors;
 
@@ -118,7 +121,7 @@ export const findKnowledge = async (
 
     const model = settings.embeddingModel!.trim();
     try {
-        const missing = needsEmbedding(chunks, model).slice(0, BACKFILL_BATCH) as KnowledgeChunk[];
+        const missing = needsEmbedding(chunks, model).slice(0, backfill(settings)) as KnowledgeChunk[];
         const [queryVector, ...vectors] = await embed([query, ...missing.map(c => c.text)], settings);
         await Promise.all(missing.map((chunk, i) => {
             chunk.embedding = packVector(vectors[i]);
@@ -174,6 +177,13 @@ export const compactIfNeeded = async (
     return next;
 };
 
+/**
+ * Runs one heavy or outside piece of a turn. On the server each is a step of
+ * its own with its own processor time (worker/src/botReplies); elsewhere it
+ * simply runs. `work` must use the signal it is given, not one from outside.
+ */
+export type Apart = <T>(name: string, work: (signal?: AbortSignal) => Promise<T>) => Promise<T>;
+
 export interface TurnMemory {
     summary: ChannelSummary;
     notes: MemoryNote[];
@@ -197,12 +207,15 @@ export const loadTurnMemory = async (
     settings: AISettings,
     boardId: string,
     channelId: string,
-    focus?: string
+    focus?: string,
+    apart: Apart = (_name, work) => work()
 ): Promise<TurnMemory> => {
-    let summary = await store.getSummary(boardId, channelId).catch(() => EMPTY_SUMMARY);
-    const history = await store.getMessagesSince(boardId, channelId, summary.coveredUntil, HISTORY_FETCH);
+    let { summary, history } = await apart('history', async () => {
+        const summary = await store.getSummary(boardId, channelId).catch(() => EMPTY_SUMMARY);
+        return { summary, history: await store.getMessagesSince(boardId, channelId, summary.coveredUntil, HISTORY_FETCH) };
+    });
 
-    summary = await compactIfNeeded(store, settings, boardId, channelId, history, summary)
+    summary = await apart('summary', () => compactIfNeeded(store, settings, boardId, channelId, history, summary))
         .catch(error => {
             console.warn('[Memory] Compaction skipped:', error);
             return summary;
@@ -211,14 +224,17 @@ export const loadTurnMemory = async (
     const latest = history[history.length - 1];
     const query = [focus, latest?.content].filter(Boolean).join(' ');
     const [notes, knowledge] = await Promise.all([
-        findNotes(store, settings, boardId, query).catch(() => []),
-        findKnowledge(store, settings, boardId, query).catch(() => [])
+        apart('notes', () => findNotes(store, settings, boardId, query)).catch(() => []),
+        // Read first, then searched: the store keeps what it has just read.
+        apart('library', async () => store.loadKnowledge?.(boardId))
+            .then(chunks => chunks?.length ? apart('passages', () => findKnowledge(store, settings, boardId, query)) : []).catch(() => [])
     ]);
 
     const knowledgeMissed = !knowledge.length
         && Boolean((await store.loadKnowledge?.(boardId).catch(() => []))?.length);
 
     const fresh = history.filter(m => (m.timestamp || 0) > summary.coveredUntil);
-    await hydrateAttachments(fresh.slice(-WINDOW_MESSAGES), store.readAttachment?.bind(store));
+    const recent = fresh.slice(-WINDOW_MESSAGES);
+    if (recent.some(m => m.attachments?.length)) await apart('files', () => hydrateAttachments(recent, store.readAttachment?.bind(store)));
     return { summary, notes, knowledge, knowledgeMissed, window: selectWindow(fresh), latest };
 };
