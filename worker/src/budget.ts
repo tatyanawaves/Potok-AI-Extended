@@ -18,6 +18,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export interface Budget {
     /** External requests this run may still make. */
     left(): number;
+    /** Requests a bot is keeping for a trial of its code; see AISettings.budget. */
+    hold?: number;
 }
 
 /** Workers Free plan; set SUBREQUEST_LIMIT on a paid plan. */

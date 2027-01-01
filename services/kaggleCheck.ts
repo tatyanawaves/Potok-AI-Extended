@@ -1,4 +1,4 @@
-import type { AskedRun } from './kaggleCore';
+import { KAGGLE_RUN, type AskedRun } from './kaggleCore';
 import { clip } from './memoryCore';
 import { untrusted } from './untrusted';
 
@@ -30,7 +30,11 @@ export interface CodeCheck {
     /** Whether a model compared the code with the task; false when it did not answer. */
     reviewed: boolean;
     /** Missing when the code was not tried at all. */
-    trial?: Trial['state'];
+    trial?: Trial['state'] | 'nobudget' | 'onkaggle' | 'unasked';
+    /** In the service's words, why there was no trial or no review. */
+    why?: string;
+    /** Shown to be useless: cut short, or stopped in the trial. Nobody is asked about it. */
+    unfit?: true;
 }
 
 /** Addresses of data in what people wrote, the first ones first. */
@@ -88,6 +92,16 @@ const filesAsked = (task: string): string[] => {
     return [...new Set(words.match(/[\w-]+\.(?:png|jpe?g|svg|pdf|csv|tsv|xlsx|json|txt|md|html|parquet|npy|npz|pkl)\b/gi) ?? [])];
 };
 
+/** Code cut short before its results: the task wants files, and it names none and writes none. */
+export const isUnfinished = (code: string, task: string): boolean => {
+    const files = filesAsked(task);
+    return files.length > 0 && !files.some(name => code.includes(name))
+        && !/\.(?:savefig|save|dump|to_(?:csv|json|excel|parquet|pickle|html|markdown)|tofile|write\w*)\(|\bsave\w*\(|\bopen\([^)]*["'][wax]/.test(code);
+};
+
+/** For the bot when its code is unfit and there is no time for another attempt. */
+export const notAsked = (problems: string[]): string => `Nothing was started, and the person was not asked, because this code cannot give the results:\n${problems.map(p => `- ${p}`).join('\n')}\nThere is no time in this reply for another attempt: do not call ${KAGGLE_RUN} again. Say plainly that the code did not come out and what was wrong with it, give no numbers, and say that you can be asked again. Nobody declined anything.`;
+
 /** What a trial showed to be wrong, for the bot and the person. */
 export const trialFaults = (trial: Trial | undefined, task: string, language?: string): string[] => {
     const t = TEXT[language as keyof typeof TEXT] ?? TEXT.ru;
@@ -104,7 +118,7 @@ export const trialIn = (answer: string): Trial => {
         const trial = JSON.parse(answer);
         if (['passed', 'failed', 'unfinished', 'unavailable', 'nokey'].includes(trial?.state)) return trial;
     } catch { /* an error in words */ }
-    return { state: 'unavailable' };
+    return { state: 'unavailable', error: clip(answer, 300) };
 };
 
 /** Faults that need no model to be seen. `task` is what the person asked for. */

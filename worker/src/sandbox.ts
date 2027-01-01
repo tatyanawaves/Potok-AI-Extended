@@ -441,7 +441,7 @@ export const handleMachine = async (
     }
 };
 
-interface E2bBox { id: string, domain: string, token?: string }
+interface E2bBox { id: string, domain: string, token?: string, traffic?: string }
 
 const createE2b = async (key: string, more: object): Promise<E2bBox> => {
     const r = await fetch(`${E2B_API}/sandboxes`, {
@@ -450,13 +450,13 @@ const createE2b = async (key: string, more: object): Promise<E2bBox> => {
     });
     if (!r.ok) await failed(r, tell().sandboxNotCreated('E2B'));
     const s: any = await r.json();
-    return { id: s.sandboxID, domain: s.domain || 'e2b.app', token: s.envdAccessToken };
+    return { id: s.sandboxID, domain: s.domain || 'e2b.app', token: s.envdAccessToken, ...(s.trafficAccessToken ? { traffic: s.trafficAccessToken } : {}) };
 };
 
 const executeE2b = async (box: E2bBox, code: string, language = 'python', signal?: AbortSignal): Promise<string> => {
     const r = await fetch(`https://49999-${box.id}.${box.domain}/execute`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(box.token ? { 'X-Access-Token': box.token } : {}) },
+        headers: { 'Content-Type': 'application/json', ...(box.token ? { 'X-Access-Token': box.token } : {}), ...(box.traffic ? { 'e2b-traffic-access-token': box.traffic } : {}) },
         body: JSON.stringify({ code, language }),
         signal
     });

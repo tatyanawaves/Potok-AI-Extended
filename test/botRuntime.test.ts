@@ -247,7 +247,7 @@ describe('tools offered to a bot', () => {
             const { started, reviewed } = await turn([1, 2, 3].map(n => ({ ...RUN, code: `print(${n})` })), { approveTool }, ['{"problems":["Нет поправки"]}']);
             await turn([RUN], { approveTool }, [null]);
             expect([started, reviewed.length]).toEqual([[], 3]);
-            expect(checks).toEqual([{ problems: ['Нет поправки'], reviewed: true }, { problems: [], reviewed: false }]);
+            expect(checks).toEqual([{ problems: ['Нет поправки'], reviewed: true }, { problems: [], reviewed: false, why: expect.stringContaining('bad request') }]);
         });
         it('does not call silence a refusal', async () => {
             const { started, answers } = await turn([RUN], { approveTool: async () => 'unanswered' });
@@ -277,9 +277,21 @@ describe('tools offered to a bot', () => {
                 const checks: any[] = [];
                 await turn([CPU], { approveTool: seen(checks) }, undefined, TASK, [{ state: 'unavailable' }]);
                 await turn([CPU], { approveTool: seen(checks) }, undefined, TASK, ['Error: E2B is down']);
-                expect(checks.map(c => c[1])).toEqual(Array(2).fill({ problems: [], reviewed: true, trial: 'unavailable' }));
+                expect(checks.map(c => c[1])).toEqual([{ problems: [], reviewed: true, trial: 'unavailable' }, { problems: [], reviewed: true, trial: 'unavailable', why: 'Error: E2B is down' }]);
                 const { requests } = await turn([CPU], { approveTool: seen([]) }, undefined, TASK, [{ state: 'passed', files: ['other.png'] }]);
                 expect(requests[1].messages.at(-1).content).toContain('result.png');
+            });
+            it('asks nobody about code that is cut short or keeps stopping', async () => {
+                const approveTool = vi.fn(async () => true);
+                const late = { now: Date.now() };
+                const clock = vi.spyOn(Date, 'now').mockImplementation(() => late.now += 200_000);
+                try {
+                    const cut = await turn([{ ...RUN, code: 'rows = read()\nprint(len(rows))' }], { approveTool }, undefined, TASK);
+                    expect([cut.started, cut.answers.includes('was not asked'), cut.answers.includes('result.png')]).toEqual([[], true, true]);
+                    const stopped = await turn([CPU], { approveTool }, undefined, TASK, [{ state: 'failed', error: 'IndexError' }]);
+                    expect([stopped.started, stopped.answers.includes('IndexError')]).toEqual([[], true]);
+                } finally { clock.mockRestore(); }
+                expect(approveTool).not.toHaveBeenCalled();
             });
             it('does not run unasked for another person\'s bot, under "ask", or what needs Kaggle itself', async () => {
                 const approveTool = async () => true;

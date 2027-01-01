@@ -18,6 +18,10 @@ const TEXT = {
         passed: 'Пробный прогон в песочнице без интернета дошёл до конца без ошибок. Верность чисел он не доказывает.',
         unfinished: 'Пробный прогон не успел закончиться за отведённое время. Ошибок до этого не было.',
         untried: 'Пробного прогона не было: код может остановиться с ошибкой.',
+        nobudget: 'Пробного прогона не было: у этого ответа не осталось запросов к серверу. Код может остановиться с ошибкой.',
+        onkaggle: 'Пробного прогона не было: расчёт на видеокарте, TPU или с наборами данных Kaggle можно проверить только на Kaggle.',
+        unasked: 'Пробного прогона не было: код этого бота не запускается без вашего разрешения.',
+        why: 'Причина',
         nokey: 'Пробного прогона не было: для него нужен ваш ключ E2B (Настройки → «Песочницы кода»). Код может остановиться с ошибкой.',
         wait: 'На ответ есть 4 минуты. Потом ничего не запустится, и бота можно будет попросить ещё раз.'
     },
@@ -33,6 +37,10 @@ const TEXT = {
         passed: 'A trial run in a sandbox without internet reached the end with no errors. It does not prove the numbers right.',
         unfinished: 'A trial run did not finish in the time it had. There were no errors until then.',
         untried: 'There was no trial run: the code may stop with an error.',
+        nobudget: 'There was no trial run: this reply had no server requests left for it. The code may stop with an error.',
+        onkaggle: 'There was no trial run: work on a graphics card, a TPU or Kaggle datasets can only be tried on Kaggle.',
+        unasked: 'There was no trial run: this bot’s code does not run without your permission.',
+        why: 'Reason',
         nokey: 'There was no trial run: it needs your E2B key (Settings → “Code sandboxes”). The code may stop with an error.',
         wait: 'You have 4 minutes to answer. After that nothing starts, and you can ask the bot again.'
     },
@@ -48,6 +56,10 @@ const TEXT = {
         passed: 'Интернетсіз құмсалғыштағы сынақ іске қосу қатесіз аяқталды. Ол сандардың дұрыстығын дәлелдемейді.',
         unfinished: 'Сынақ іске қосу берілген уақытта аяқталмады. Оған дейін қате болған жоқ.',
         untried: 'Сынақ іске қосу болған жоқ: код қатемен тоқтауы мүмкін.',
+        nobudget: 'Сынақ іске қосу болған жоқ: бұл жауапта серверге сұраулар қалмады. Код қатемен тоқтауы мүмкін.',
+        onkaggle: 'Сынақ іске қосу болған жоқ: бейнекартадағы, TPU-дағы немесе Kaggle деректер жинақтары бар есептеуді тек Kaggle-да тексеруге болады.',
+        unasked: 'Сынақ іске қосу болған жоқ: бұл боттың коды сіздің рұқсатыңызсыз іске қосылмайды.',
+        why: 'Себебі',
         nokey: 'Сынақ іске қосу болған жоқ: оған сіздің E2B кілтіңіз керек (Баптаулар → «Код құмсалғыштары»). Код қатемен тоқтауы мүмкін.',
         wait: 'Жауап беруге 4 минут бар. Одан кейін ештеңе іске қосылмайды, боттан қайта сұрауға болады.'
     }
@@ -82,7 +94,8 @@ const KaggleRequest: React.FC<{ bot: string, args: Record<string, any>, check?: 
             {check && !check.reviewed && <p role="alert" className="text-amber-200">{t.unchecked}</p>}
             {check && check.trial !== 'failed' && (check.trial === 'passed'
                 ? <p className="text-emerald-300">{t.passed}</p>
-                : <p role="alert" className="text-amber-200">{check.trial === 'unfinished' ? t.unfinished : check.trial === 'nokey' ? t.nokey : t.untried}</p>)}
+                : <p role="alert" className="text-amber-200">{check.trial && check.trial !== 'unavailable' ? t[check.trial] : t.untried}</p>)}
+            {check?.why && <p className="text-slate-400 break-words">{t.why}: {check.why}</p>}
             {check && check.reviewed && !check.problems.length && <p className="text-emerald-300">{t.clean}</p>}
             <p className="text-sm font-bold text-white break-words">{run.title || t.untitled}</p>
             <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1">

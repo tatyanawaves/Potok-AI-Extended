@@ -26,7 +26,7 @@ import { McpClient, sameHttpOrigin } from '../../services/mcp';
 import { FirestoreRest, hasPro, TokenSource, restAgentStore } from './firestoreRest';
 import { firestoreConfig, fixedToken, decodePayload, sealingSecret, type TaskEnv } from './agentTasks';
 import { fileReaders, batchedUsageHooksFor, approvalVia, draftWriter } from './runtimeParts';
-import { withBudget, limitOf } from './budget';
+import { withBudget, limitOf, type Budget } from './budget';
 import { signerFor, verifierFor } from './botKey';
 import { BOARD_ID } from './sandbox';
 import { seal } from './taskCrypto';
@@ -123,7 +123,7 @@ const replyWithin = async (
     secrets: ReplySecrets,
     tokens: { get(): Promise<string> },
     selfFetch: (request: Request) => Promise<Response>,
-    budget: { left(): number }
+    budget: Budget
 ): Promise<ReplyOutcome> => {
     const { uid, boardId, channelId, selfOrigin } = params;
     const rest = new FirestoreRest(firestoreConfig(env), tokens as TokenSource);

@@ -81,6 +81,8 @@ export interface CompletionRequest {
     temperature?: number;
     /** Overrides the configured model, e.g. a cheaper one for summaries. */
     model?: string;
+    /** Only this model and one attempt: for side work that has its own second choice. */
+    single?: boolean;
     maxTokens?: number;
     /** Ask for a JSON object; providers that do not support it ignore it. */
     json?: boolean;
@@ -486,6 +488,8 @@ export const complete = async (
     };
 
     const fallback = settings?.fallbackModel?.trim();
+    // Every attempt is one of the few requests a server run has: fewer while some are being kept.
+    const retries = request.single ? 0 : settings?.budget?.hold ? 1 : 2;
     const candidates = [model];
     let fallbacksAdded = false;
     let lastError: ProviderError = { status: 0, detail: '' };
@@ -519,7 +523,7 @@ export const complete = async (
                     throw error;
                 }
                 const detail = error instanceof Error ? error.message : String(error);
-                if (retry < 2) {
+                if (retry < retries) {
                     await sleep(2000 * 2 ** retry, request.signal);
                     continue;
                 }
@@ -558,7 +562,7 @@ export const complete = async (
                 delete body.response_format;
                 continue;
             }
-            if (isTransient(lastError) && !isDailyLimit(lastError) && retry < 2 && !request.signal?.aborted) {
+            if (isTransient(lastError) && !isDailyLimit(lastError) && retry < retries && !request.signal?.aborted) {
                 const wait = lastError.retryAfterMs ?? 2000 * 2 ** retry;
                 if (wait <= MAX_RETRY_WAIT_MS) {
                     await sleep(wait, request.signal);
@@ -568,7 +572,7 @@ export const complete = async (
             break;
         }
 
-        if (request.signal?.aborted) break;
+        if (request.signal?.aborted || request.single) break;
         if (isDailyLimit(lastError) || isDataPolicy(lastError)) break;
         const current = body.model as string;
         // The person's own fallback is there for exactly this: any model

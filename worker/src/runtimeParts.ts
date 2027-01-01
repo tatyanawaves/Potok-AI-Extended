@@ -155,12 +155,14 @@ const DRAFT_EVERY_MS = 2500;
  * run has a budget of them (./budget); the reply itself matters more.
  */
 const MAX_DRAFT_WRITES = 8;
+/** While requests are kept for a trial of code: enough to show that the bot is at work. */
+const HELD_DRAFT_WRITES = 2;
 
 /**
  * The reply as the model writes it, kept in a draft document the channel
  * shows until the finished message arrives. Throttled; `done` removes it.
  */
-export const draftWriter = (rest: FirestoreRest, boardId: string, channelId: string, uid: string, budget?: { left(): number }) => {
+export const draftWriter = (rest: FirestoreRest, boardId: string, channelId: string, uid: string, budget?: { left(): number, hold?: number }) => {
     const pending = new Map<string, { name: string, text: string }>();
     let writes = 0;
     const written = new Set<string>();
@@ -174,7 +176,7 @@ export const draftWriter = (rest: FirestoreRest, boardId: string, channelId: str
         chain = chain.then(async () => {
             for (const [botId, { name, text }] of batch) {
                 // Out of saves or close to the budget's reserve: the finished reply will show instead.
-                if (writes >= MAX_DRAFT_WRITES || (budget && budget.left() < 15)) continue;
+                if (writes >= (budget?.hold ? HELD_DRAFT_WRITES : MAX_DRAFT_WRITES) || (budget && budget.left() < 15 + (budget.hold ?? 0))) continue;
                 writes++;
                 const path = `boards/${boardId}/channels/${channelId}/drafts/${botId}`;
                 const data = { botName: name, text: text.slice(-8000), postedBy: uid, updatedAt: Date.now() };

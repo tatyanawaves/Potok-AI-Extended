@@ -80,6 +80,6 @@ describe('the sandbox of a trial', () => {
     it('leaves out files that are missing or too big', async () => {
         const big = 'x'.repeat(4_000_001);
         expect(await dataFor(['a', 'b', 'c', 'd'], async u => { if (u === 'c') throw new Error('x'); return u === 'a' ? 'ok' : u === 'b' ? big : null; })).toEqual({ a: 'ok' });
-        expect(readTrial('no report')).toEqual({ state: 'unavailable' });
+        expect(readTrial('no such report')).toEqual({ state: 'unavailable', error: 'no report: no such report' });
     });
 });

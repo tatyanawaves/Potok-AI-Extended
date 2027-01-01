@@ -83,7 +83,7 @@ export const readTrial = (printed: string): Trial => {
     try {
         if (at >= 0) return JSON.parse(printed.slice(at + MARK.length).split('\n')[0]);
     } catch { /* cut short */ }
-    return { state: 'unavailable' };
+    return { state: 'unavailable', error: `no report: ${printed.slice(-200)}` };
 };
 
 /** Only whole files: half of one would make good code look wrong. */

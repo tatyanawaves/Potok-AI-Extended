@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addressesIn, codeFaults, readReview } from '../services/kaggleCheck';
+import { addressesIn, codeFaults, isUnfinished, readReview } from '../services/kaggleCheck';
 import { openAddress, peek } from '../worker/src/kaggle';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -29,6 +29,11 @@ fig.savefig('result.png'); a.to_csv('checks.csv')`;
     });
     it('names addresses the task does not have', () => {
         expect(codeFaults(run('get("https://evil.example/x")\n"result.png checks.csv years.csv"'), TASK, 'en')).toEqual(['The code uses addresses the task does not name: evil.example']);
+    });
+    it('tells code cut short from code that builds its file names', () => {
+        expect(isUnfinished('rows = load()\nprint(rows.to_numpy())', TASK)).toBe(true);
+        for (const whole of ['fig.savefig(OUT / "result.png")', 'for n in t: t[n].to_csv(f"{n}.csv")', 'with open(p, "w") as f: f.write(x)']) expect(isUnfinished(whole, TASK), whole).toBe(false);
+        expect(isUnfinished('print(1)', 'посчитай среднее')).toBe(false);
     });
     it('leaves ordinary code alone', () => {
         expect(codeFaults(run('# mean of a year\nprint(1)  # now print', false), 'посчитай среднее')).toEqual([]);

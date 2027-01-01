@@ -122,7 +122,11 @@ export interface AISettings {
    * On the server: outgoing requests this run may still make (worker/src/budget).
    * The bot wraps up with a report while enough is left to post it.
    */
-  budget?: { left(): number };
+  budget?: {
+    left(): number;
+    /** Set while a bot may still need requests to try its code: drafts and repeated attempts make do with fewer. */
+    hold?: number;
+  };
   /**
    * Embedding model on the same API, for finding notes by meaning. Empty
    * means keyword search only.
