@@ -92,7 +92,7 @@ export const batchedUsageHooksFor = (rest: FirestoreRest, uid: string, settings:
     };
 };
 
-/** How long a person has to answer a tool request before it counts as a no. */
+/** How long a person has to answer a tool request. */
 export const APPROVAL_TIMEOUT_MS = 120_000;
 /** A run on Kaggle comes with code to read first. */
 export const LONG_APPROVAL_MS = 240_000;
@@ -108,11 +108,11 @@ const MAX_ARGS = 200_000;
 
 /**
  * Asks the person who called the bot, from the server: a request document
- * their open tab shows as the usual dialog and answers. No answer in time is
- * a no. Rules: only that person reads it and only they set its status.
+ * their open tab shows as the usual dialog and answers. No answer in time
+ * starts nothing, but is not passed on as a refusal. Rules: only that person reads it and only they set its status.
  */
 export const approvalVia = (rest: FirestoreRest, boardId: string, uid: string, sleep = (ms: number) => new Promise(r => setTimeout(r, ms)), budget?: { left(): number }) =>
-    async (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck): Promise<boolean> => {
+    async (bot: string, tool: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck): Promise<boolean | 'unanswered'> => {
         const shown = JSON.stringify(args);
         if (shown.length > MAX_ARGS) return false;
         const id = crypto.randomUUID();
@@ -125,17 +125,24 @@ export const approvalVia = (rest: FirestoreRest, boardId: string, uid: string, s
             status: 'pending',
             createdAt: Date.now()
         }, id);
-        const deadline = Date.now() + (alwaysAsked(tool) ? LONG_APPROVAL_MS : APPROVAL_TIMEOUT_MS);
-        let pause = FIRST_POLL_MS;
+        const time = alwaysAsked(tool) ? LONG_APPROVAL_MS : APPROVAL_TIMEOUT_MS;
+        const began = Date.now();
+        let pause = FIRST_POLL_MS, slept = 0;
         try {
-            while (Date.now() < deadline && !(budget && budget.left() < APPROVAL_RESERVE)) {
-                await sleep(pause);
+            for (;;) {
+                const left = time - Math.max(slept, Date.now() - began);
+                const looks = budget ? budget.left() - APPROVAL_RESERVE : Infinity;
+                if (left <= 0 || looks < 0) break;
+                // With few requests to spare the looks are spread out: the person gets the whole time anyway.
+                const wait = Math.min(left, Math.max(pause, left / (looks + 1)));
+                await sleep(wait);
+                slept += wait;
                 pause = Math.min(LONGEST_POLL_MS, pause * 1.35);
                 const doc = await rest.get(path).catch(() => null);
                 if (doc?.data.status === 'allowed') return true;
                 if (doc?.data.status === 'denied') return false;
             }
-            return false;
+            return 'unanswered';
         } finally {
             await rest.delete(path).catch(() => { });
         }

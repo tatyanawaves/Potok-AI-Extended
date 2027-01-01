@@ -71,6 +71,8 @@ export interface Completion {
     toolCalls: ToolCall[];
     usage: TokenUsage;
     model: string;
+    /** The id that was asked for and answered, to ask the same one again. */
+    asked?: string;
 }
 
 export interface CompletionRequest {
@@ -534,6 +536,7 @@ export const complete = async (
                     return {
                         content: message.content ?? null,
                         model: data?.model || body.model,
+                        asked: body.model,
                         usage,
                         toolCalls: (message.tool_calls || []).map((call: any) => ({
                             id: call.id,

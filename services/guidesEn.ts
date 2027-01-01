@@ -366,7 +366,7 @@ export const GUIDES_EN: Record<string, Omit<Guide, 'id'>> = {
             'Files you will need later should be saved from the code into /kaggle/working.',
             'You can close the window. When you come back you will see the state, the log and the files.',
             '“Send to the channel” shows the members the code, the log and the files you ticked.',
-            'To let a bot suggest runs, add the “🧮 Kaggle” tool in the bot’s settings. Give direct links to the data files in the task: the service shows the bot how they are laid out. It then checks the code against the task and the plan and returns it to the bot if it finds faults. Before every run you see the whole code and any remarks, and press Allow or Deny.'
+            'To let a bot suggest runs, add the “🧮 Kaggle” tool in the bot’s settings. Give direct links to the data files in the task: the service shows the bot how they are laid out. It then checks the code against the task and the plan and returns it to the bot if it finds faults. If your E2B key is in the settings, the code is first tried there in a throwaway sandbox without internet. Before every run you see the whole code and any remarks, and press Allow or Deny.'
         ],
         links: [
             { label: 'Kaggle: sign up', url: 'https://www.kaggle.com/account/login' },

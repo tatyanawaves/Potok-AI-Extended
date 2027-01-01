@@ -1,4 +1,4 @@
-import { KAGGLE_PEEK } from '../../services/kaggleCheck';
+import { KAGGLE_PEEK, KAGGLE_TRY, MAX_PEEKS, type Trial } from '../../services/kaggleCheck';
 import { tell } from './messages';
 /**
  * Runs on Kaggle, on each person's own account and weekly hours.
@@ -30,7 +30,8 @@ import { tell } from './messages';
 
 import { seal, open } from './taskCrypto';
 import { accessToken, beginSignIn, completeSignIn, disconnectServer, takePending, secretOf, signedInAs, type OAuthEnv } from './oauthConnect';
-import { BOARD_ID } from './sandbox';
+import { BOARD_ID, runOffline, userKey } from './sandbox';
+import { TRIAL_SECONDS, dataFor, readTrial, trialProgram } from './kaggleTry';
 import type { ServerTool } from './mcpServer';
 import {
     KAGGLE_RUN, MAX_BOT_CODE, MAX_CODE, MAX_DATASETS, askedRun, MAX_OUTPUT_BYTES, MAX_RUNS, datasetOf, isOver, logText, maxMinutes, quotaOf, stateOf,
@@ -281,8 +282,14 @@ export const openAddress = (text: string, base?: string): URL | null => {
         && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+$/.test(host) && !/\.(local|localhost|internal|intranet|lan|home|corp|test|onion|arpa)$/.test(host) ? url : null;
 };
 
-/** How a data file looks: its first and last lines, for code that has to read it. */
-export const peek = async (address: string): Promise<string> => {
+/** Files just read for a look, for the trial minutes later: each fetch is one of the few a reply has. */
+const KEEP_FILES = 6, KEEP_FILE_MS = 15 * 60_000;
+const lately = new Map<string, { text: string, until: number }>();
+
+/** A public text file, or as much of it as is read from here. Web pages and other kinds come with a note. */
+const readOpen = async (address: string): Promise<{ text: string, whole: boolean, note?: string }> => {
+    const kept = lately.get(address);
+    if (kept && kept.until > Date.now()) return { text: kept.text, whole: true };
     let url = openAddress(address);
     const signal = AbortSignal.timeout(PEEK_TIMEOUT_MS);
     for (let hop = 0; hop < 4; hop++) {
@@ -305,14 +312,37 @@ export const peek = async (address: string): Promise<string> => {
         }
         if (!whole) await reader.cancel().catch(() => { });
         const text = await new Blob(chunks).text();
-        if (text.slice(0, 4000).includes('\0')) return `Not text (${response.headers.get('Content-Type') || 'unknown type'}).`;
-        if (/^\s*<(!doctype html|html)/i.test(text)) return 'A web page, not a data file.';
-        const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map(line => line.length > 240 ? `${line.slice(0, 239)}…` : line);
-        const count = whole ? `${lines.length} lines` : `more than ${lines.length} lines, only the beginning was read`;
-        if (lines.length <= 20) return `${count}, all of them:\n${lines.join('\n')}`;
-        return `${count}. The first 8:\n${lines.slice(0, 8).join('\n')}${whole ? `\n… The last 10:\n${lines.slice(-10).join('\n')}` : ''}`;
+        if (text.slice(0, 4000).includes('\0')) return { text, whole: false, note: `Not text (${response.headers.get('Content-Type') || 'unknown type'}).` };
+        if (/^\s*<(!doctype html|html)/i.test(text)) return { text, whole: false, note: 'A web page, not a data file.' };
+        if (whole) {
+            lately.delete(address);
+            lately.set(address, { text, until: Date.now() + KEEP_FILE_MS });
+            if (lately.size > KEEP_FILES) lately.delete(lately.keys().next().value!);
+        }
+        return { text, whole };
     }
     throw new Error('too many redirects');
+};
+
+/** How a data file looks: its first and last lines, for code that has to read it. */
+export const peek = async (address: string): Promise<string> => {
+    const { text, whole, note } = await readOpen(address);
+    if (note) return note;
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map(line => line.length > 240 ? `${line.slice(0, 239)}…` : line);
+    const count = whole ? `${lines.length} lines` : `more than ${lines.length} lines, only the beginning was read`;
+    if (lines.length <= 20) return `${count}, all of them:\n${lines.join('\n')}`;
+    return `${count}. The first 8:\n${lines.slice(0, 8).join('\n')}${whole ? `\n… The last 10:\n${lines.slice(-10).join('\n')}` : ''}`;
+};
+
+/** Runs a script nobody has allowed yet, apart from everything: see ./kaggleTry. */
+const tryOut = async (env: OAuthEnv, uid: string, code: string, urls: string[]): Promise<Trial> => {
+    const key = await userKey(env, uid, 'e2b');
+    if (!key) return { state: 'nokey' };
+    const data = await dataFor(urls.slice(0, MAX_PEEKS), async url => {
+        const { text, whole } = await readOpen(url);
+        return whole ? text : null;
+    });
+    return readTrial(await runOffline(key, trialProgram(code, data), TRIAL_SECONDS));
 };
 
 /** What a bot may do on the account of the person it answers. */
@@ -353,6 +383,13 @@ export const kaggleTools = (env: OAuthEnv, uid: string, board: string): ServerTo
             description: 'The first and last lines of a data file at a public https address.',
             inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
             run: a => peek(String(a.url || ''))
+        },
+        {
+            name: KAGGLE_TRY,
+            description: 'For the service: a trial of a script in a sandbox without internet, before the person is asked.',
+            inputSchema: { type: 'object', properties: { code: { type: 'string' }, urls: { type: 'array', items: { type: 'string' } } }, required: ['code'] },
+            run: async a => JSON.stringify(typeof a.code === 'string' && a.code.length <= MAX_BOT_CODE
+                ? await tryOut(env, uid, a.code, Array.isArray(a.urls) ? a.urls.map(String) : []) : { state: 'unavailable' })
         },
         {
             name: 'kaggle_result',

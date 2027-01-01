@@ -6,7 +6,7 @@ import KaggleRequest from './KaggleRequest';
 /** A bot asks to call a tool; the person allows or refuses, and may have the answer remembered. */
 
 interface ToolApprovalDialogProps {
-    request: { bot: string, tool: string, args: Record<string, any>, foreign: boolean, check?: CodeCheck };
+    request: { bot: string, tool: string, args: Record<string, any>, foreign: boolean, check?: CodeCheck, serverId?: string };
     rememberAnswer: boolean;
     canRemember: boolean;
     language?: string;
@@ -34,7 +34,7 @@ const ToolApprovalDialog: React.FC<ToolApprovalDialogProps> = ({ request, rememb
                     </p>
                 )}
 
-                {kaggle ? <KaggleRequest bot={request.bot} args={request.args} check={request.check} language={language} /> : <div className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 mb-4">
+                {kaggle ? <KaggleRequest bot={request.bot} args={request.args} check={request.check} language={language} timed={Boolean(request.serverId)} /> : <div className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 mb-4">
                     <div className="text-[11px] font-mono text-emerald-400 break-all">
                         ⚒ {request.tool}
                     </div>

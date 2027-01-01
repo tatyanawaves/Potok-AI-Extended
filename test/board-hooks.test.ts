@@ -96,7 +96,7 @@ it('restores server tasks on return and keeps late snapshots off the new board',
 });
 
 it('keeps a local discussion in its channel and resolves a pending tool on stop', async () => {
-    let approval: boolean | undefined;
+    let approval: boolean | string | undefined;
     vi.mocked(agents.runBotDiscussion).mockImplementation(async options => {
         options.onTurn?.(1, 2, 'Bot');
         approval = await options.approveTool!('Bot', 'clock', {});
@@ -120,7 +120,7 @@ it('keeps a local discussion in its channel and resolves a pending tool on stop'
 });
 
 it('a remembered answer settles the same request from a parallel step, and no other', async () => {
-    const answers: Record<string, boolean> = {};
+    const answers: Record<string, boolean | string> = {};
     vi.mocked(agents.runBotDiscussion).mockImplementation(async options => {
         const ask = (id: string, tool: string, reason?: 'foreign') =>
             options.approveTool!('Bot', tool, {}, reason).then(ok => { answers[id] = ok; });

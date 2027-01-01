@@ -179,10 +179,12 @@ describe('tools offered to a bot', () => {
         const url = 'https://w/tools/kaggle?for=bots';
         const RUN = { title: 'Опыт', code: 'print(1)', machine: 'gpu' };
         /** The bot plays its script; each review of its code takes the next of `reviews`, the last one again and again. */
-        const turn = async (script: any[], more: object, reviews: Array<string | null> = ['{"problems":[]}'], messages: any[] = []) => {
+        const turn = async (script: any[], more: object, reviews: Array<string | null> = ['{"problems":[]}'], messages: any[] = [], trials?: any[]) => {
+            const tried: any[] = [], reviewers: string[] = [];
             const started: any[] = [], peeked: string[] = [], requests: any[] = [], reviewed: string[] = [];
-            fakeMcp({ [`${url}&board=b`]: { tools: [{ name: 'kaggle_run' }, { name: 'kaggle_peek' }], call: (n, args) => {
+            fakeMcp({ [`${url}&board=b`]: { tools: [{ name: 'kaggle_run' }, { name: 'kaggle_peek' }, ...(trials ? [{ name: 'kaggle_try' }] : [])], call: (n, args) => {
                 if (n === 'kaggle_peek') { peeked.push(args.url); return 'Year,Jan\n1979,.12'; }
+                if (n === 'kaggle_try') { tried.push(args); const t = trials![Math.min(tried.length, trials!.length) - 1]; return typeof t === 'string' ? t : JSON.stringify(t); }
                 started.push(args); return 'Started';
             } } });
             const play = [...script.map(args => ({ tool_calls: [call('kaggle_run', args)] })), { content: 'done' }];
@@ -191,14 +193,14 @@ describe('tools offered to a bot', () => {
                 let message: any;
                 if (prompt.startsWith('KAGGLE_CODE_REVIEW')) {
                     const answer = reviews[Math.min(reviewed.length, reviews.length - 1)];
-                    reviewed.push(prompt);
+                    reviewed.push(prompt); reviewers.push(body.model);
                     if (answer === null) return new Response('{"error":{"message":"bad request"}}', { status: 400 });
                     message = { content: answer };
                 } else { requests.push(body); message = { content: null, ...play[Math.min(requests.length - 1, play.length - 1)] }; }
                 return Response.json({ choices: [{ message }], usage: { total_tokens: 1 } });
             }));
             await runBotTurn({ store: { ...store(), getMessagesSince: async () => messages }, agent: bot([url]), boardId: 'b', channelId: 'c', channelName: 'g', settings, toolPolicy: 'auto', ...more });
-            return { started, peeked, requests, reviewed, answers: requests.at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content).join('|') };
+            return { tried, reviewers, started, peeked, requests, reviewed, answers: requests.at(-1).messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content).join('|') };
         };
         it('asks every time, about exactly what then starts', async () => {
             const asked: any[] = [];
@@ -246,6 +248,47 @@ describe('tools offered to a bot', () => {
             await turn([RUN], { approveTool }, [null]);
             expect([started, reviewed.length]).toEqual([[], 3]);
             expect(checks).toEqual([{ problems: ['Нет поправки'], reviewed: true }, { problems: [], reviewed: false }]);
+        });
+        it('does not call silence a refusal', async () => {
+            const { started, answers } = await turn([RUN], { approveTool: async () => 'unanswered' });
+            expect([started, answers.includes('not a refusal'), answers.includes('operator declined')]).toEqual([[], true, false]);
+        });
+        it('asks a second model when the first says nothing of use, beginning with the one that wrote the code', async () => {
+            const checks: any[] = [];
+            const approveTool = async (...a: any[]) => { checks.push(a[4]); return true; };
+            const { reviewers } = await turn([RUN], { approveTool, settings: { ...settings, fallbackModel: 'other/model' } }, ['думаю', '{"problems":[]}']);
+            expect(checks).toEqual([{ problems: [], reviewed: true }]);
+            expect(reviewers).toHaveLength(2);
+            expect(reviewers[1]).toBe('other/model');
+        });
+        describe('tried first', () => {
+            const CPU = { ...GOOD, machine: 'cpu' };
+            const seen = (checks: any[]) => async (...a: any[]) => { checks.push([a[2].code, a[4]]); return true; };
+            it('sends code that stops back with the error, and asks about the one that works', async () => {
+                const checks: any[] = [];
+                const { tried, requests } = await turn([{ ...CPU, code: `${CPU.code}\nx[3]` }, CPU], { approveTool: seen(checks) }, undefined, TASK,
+                    [{ state: 'failed', error: 'IndexError: index 3 is out of bounds' }, { state: 'passed', files: ['result.png'] }]);
+                expect(tried.map((t: any) => t.urls)).toEqual(Array(2).fill(['https://data.example.org/t.csv']));
+                expect(requests[1].messages.at(-1).content).toContain('index 3 is out of bounds');
+                expect(checks).toEqual([[CPU.code, { problems: [], reviewed: true, trial: 'passed' }]]);
+                expect(JSON.stringify(requests[0].tools)).not.toContain('kaggle_try');
+            });
+            it('notices files that were not made, and blames no code for what the sandbox lacks', async () => {
+                const checks: any[] = [];
+                await turn([CPU], { approveTool: seen(checks) }, undefined, TASK, [{ state: 'unavailable' }]);
+                await turn([CPU], { approveTool: seen(checks) }, undefined, TASK, ['Error: E2B is down']);
+                expect(checks.map(c => c[1])).toEqual(Array(2).fill({ problems: [], reviewed: true, trial: 'unavailable' }));
+                const { requests } = await turn([CPU], { approveTool: seen([]) }, undefined, TASK, [{ state: 'passed', files: ['other.png'] }]);
+                expect(requests[1].messages.at(-1).content).toContain('result.png');
+            });
+            it('does not run unasked for another person\'s bot, under "ask", or what needs Kaggle itself', async () => {
+                const approveTool = async () => true;
+                const stranger = { ...bot([url]), ownerId: 'stranger', invitedBy: 'stranger', createdBy: 'stranger' } as any;
+                for (const [run, more] of [[CPU, { toolPolicy: 'ask' }], [{ ...CPU, machine: 'gpu' }, {}], [{ ...CPU, datasets: ['a/b'] }, {}],
+                    [CPU, { settings: { ...settings, budget: { left: () => 20 } } }], [CPU, { agent: stranger, store: { ...store(), scope: 'u', getMessagesSince: async () => TASK } }]] as any[]) {
+                    expect((await turn([run], { approveTool, ...more }, undefined, TASK, [{ state: 'passed', files: [] }])).tried, JSON.stringify(more)).toEqual([]);
+                }
+            });
         });
         it('does not bother the person with a run that cannot be', async () => {
             const approveTool = vi.fn(async () => true);

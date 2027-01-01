@@ -14,7 +14,12 @@ const TEXT = {
         ask: 'Это разрешение на один запуск.', broken: 'Запрос пришёл повреждённым. Отклоните его.',
         faults: 'Проверка нашла в коде замечания. Лучше отклонить запрос и попросить бота их исправить:',
         clean: 'Проверка сравнила код с заданием и планом и замечаний не нашла. Её делала модель, она может ошибаться.',
-        unchecked: 'Сравнить код с заданием не удалось: модель не ответила. Прочитайте его особенно внимательно.'
+        unchecked: 'Сравнить код с заданием не удалось: модели не ответили. Прочитайте его особенно внимательно.',
+        passed: 'Пробный прогон в песочнице без интернета дошёл до конца без ошибок. Верность чисел он не доказывает.',
+        unfinished: 'Пробный прогон не успел закончиться за отведённое время. Ошибок до этого не было.',
+        untried: 'Пробного прогона не было: код может остановиться с ошибкой.',
+        nokey: 'Пробного прогона не было: для него нужен ваш ключ E2B (Настройки → «Песочницы кода»). Код может остановиться с ошибкой.',
+        wait: 'На ответ есть 4 минуты. Потом ничего не запустится, и бота можно будет попросить ещё раз.'
     },
     en: {
         wants: 'wants to start a run on your Kaggle.', untitled: 'Untitled', on: 'Runs on', cpu: 'processor', gpu: 'graphics card (GPU)', tpu: 'TPU accelerator',
@@ -24,7 +29,12 @@ const TEXT = {
         ask: 'This allows one run.', broken: 'The request arrived damaged. Deny it.',
         faults: 'The check found faults in the code. Better to deny this and ask the bot to correct them:',
         clean: 'The check compared the code with the task and the plan and found no faults. A model did it, and it can be wrong.',
-        unchecked: 'The code could not be compared with the task: the model did not answer. Read it with extra care.'
+        unchecked: 'The code could not be compared with the task: the models did not answer. Read it with extra care.',
+        passed: 'A trial run in a sandbox without internet reached the end with no errors. It does not prove the numbers right.',
+        unfinished: 'A trial run did not finish in the time it had. There were no errors until then.',
+        untried: 'There was no trial run: the code may stop with an error.',
+        nokey: 'There was no trial run: it needs your E2B key (Settings → “Code sandboxes”). The code may stop with an error.',
+        wait: 'You have 4 minutes to answer. After that nothing starts, and you can ask the bot again.'
     },
     kk: {
         wants: 'сіздің Kaggle аккаунтыңызда есептеу іске қосқысы келеді.', untitled: 'Атаусыз', on: 'Неде', cpu: 'процессор', gpu: 'бейнекарта (GPU)', tpu: 'TPU үдеткіші',
@@ -34,13 +44,18 @@ const TEXT = {
         ask: 'Бұл бір ғана іске қосуға рұқсат.', broken: 'Сұрау бүлініп келді. Оны қабылдамаңыз.',
         faults: 'Тексеру кодтан кемшіліктер тапты. Сұраудан бас тартып, боттан оларды түзетуді сұраған дұрыс:',
         clean: 'Тексеру кодты тапсырмамен және жоспармен салыстырып, кемшілік таппады. Оны модель жасады, ол қателесуі мүмкін.',
-        unchecked: 'Кодты тапсырмамен салыстыру мүмкін болмады: модель жауап бермеді. Оны ерекше мұқият оқыңыз.'
+        unchecked: 'Кодты тапсырмамен салыстыру мүмкін болмады: модельдер жауап бермеді. Оны ерекше мұқият оқыңыз.',
+        passed: 'Интернетсіз құмсалғыштағы сынақ іске қосу қатесіз аяқталды. Ол сандардың дұрыстығын дәлелдемейді.',
+        unfinished: 'Сынақ іске қосу берілген уақытта аяқталмады. Оған дейін қате болған жоқ.',
+        untried: 'Сынақ іске қосу болған жоқ: код қатемен тоқтауы мүмкін.',
+        nokey: 'Сынақ іске қосу болған жоқ: оған сіздің E2B кілтіңіз керек (Баптаулар → «Код құмсалғыштары»). Код қатемен тоқтауы мүмкін.',
+        wait: 'Жауап беруге 4 минут бар. Одан кейін ештеңе іске қосылмайды, боттан қайта сұрауға болады.'
     }
 };
 
 const hours = (n: number) => String(Math.round(n * 10) / 10);
 
-const KaggleRequest: React.FC<{ bot: string, args: Record<string, any>, check?: CodeCheck, language?: string }> = ({ bot, args, check, language }) => {
+const KaggleRequest: React.FC<{ bot: string, args: Record<string, any>, check?: CodeCheck, language?: string, timed?: boolean }> = ({ bot, args, check, language, timed }) => {
     const t = TEXT[language as keyof typeof TEXT] || TEXT.ru;
     const [status, setStatus] = useState<KaggleStatus | null>(null);
     useEffect(() => {
@@ -58,12 +73,16 @@ const KaggleRequest: React.FC<{ bot: string, args: Record<string, any>, check?: 
     return (
         <div className="space-y-3 mb-4 text-xs text-slate-300">
             <p className="text-sm"><b className="text-indigo-300">{bot}</b> {t.wants} {t.ask}</p>
+            {timed && <p>{t.wait}</p>}
             {status && !status.connected && <p role="alert" className="text-amber-200">{t.off}</p>}
             {check && check.problems.length > 0 && <div role="alert" className="text-amber-200 px-3 py-2 rounded-lg bg-amber-950/30 border border-amber-500/30 space-y-1">
                 <p>{t.faults}</p>
                 <ul className="list-disc pl-4 space-y-1">{check.problems.map((p, i) => <li key={i} className="break-words">{p}</li>)}</ul>
             </div>}
             {check && !check.reviewed && <p role="alert" className="text-amber-200">{t.unchecked}</p>}
+            {check && check.trial !== 'failed' && (check.trial === 'passed'
+                ? <p className="text-emerald-300">{t.passed}</p>
+                : <p role="alert" className="text-amber-200">{check.trial === 'unfinished' ? t.unfinished : check.trial === 'nokey' ? t.nokey : t.untried}</p>)}
             {check && check.reviewed && !check.problems.length && <p className="text-emerald-300">{t.clean}</p>}
             <p className="text-sm font-bold text-white break-words">{run.title || t.untitled}</p>
             <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1">

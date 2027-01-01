@@ -441,6 +441,51 @@ export const handleMachine = async (
     }
 };
 
+interface E2bBox { id: string, domain: string, token?: string }
+
+const createE2b = async (key: string, more: object): Promise<E2bBox> => {
+    const r = await fetch(`${E2B_API}/sandboxes`, {
+        method: 'POST', headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateID: E2B_TEMPLATE, metadata: { app: 'potok' }, ...more })
+    });
+    if (!r.ok) await failed(r, tell().sandboxNotCreated('E2B'));
+    const s: any = await r.json();
+    return { id: s.sandboxID, domain: s.domain || 'e2b.app', token: s.envdAccessToken };
+};
+
+const executeE2b = async (box: E2bBox, code: string, language = 'python', signal?: AbortSignal): Promise<string> => {
+    const r = await fetch(`https://49999-${box.id}.${box.domain}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(box.token ? { 'X-Access-Token': box.token } : {}) },
+        body: JSON.stringify({ code, language }),
+        signal
+    });
+    if (!r.ok) await failed(r, 'E2B execute');
+    // The answer is a stream of JSON lines: output, results, errors.
+    const parts: string[] = [];
+    for (const line of (await r.text()).split('\n')) {
+        if (!line.trim()) continue;
+        try {
+            const m = JSON.parse(line);
+            if (m.type === 'stdout' || m.type === 'stderr') parts.push(m.text);
+            else if (m.type === 'result') parts.push(m.text || m.markdown || JSON.stringify(m.json ?? ''));
+            else if (m.type === 'error') parts.push(`${m.name}: ${m.value}\n${m.traceback || ''}`);
+        } catch { /* keep-alives */ }
+    }
+    return parts.join('');
+};
+
+/** Runs code in a new E2B sandbox without internet, which is deleted afterwards. */
+export const runOffline = async (key: string, code: string, seconds: number): Promise<string> => {
+    const box = await createE2b(key, { timeout: seconds + 60, allow_internet_access: false });
+    try {
+        return await executeE2b(box, code, 'python', AbortSignal.timeout((seconds + 12) * 1000));
+    } finally {
+        // Left alone, it ends by its own timeout.
+        await fetch(`${E2B_API}/sandboxes/${box.id}`, { method: 'DELETE', headers: { 'X-API-KEY': key } }).catch(() => { });
+    }
+};
+
 /**
  * E2B: a code-interpreter sandbox; code runs through its Jupyter server, and
  * shell and file work go through Python, which keeps to plain HTTP.
@@ -448,7 +493,7 @@ export const handleMachine = async (
 const e2b = async (env: SandboxEnv, uid: string, key: string): Promise<Backend> => {
     const kv = boxStore(env.CONNECTOR_TOKENS!);
     const cached = await kv.get(boxName(uid, 'e2b'));
-    let box: { id: string, domain: string, token?: string } | null = cached ? JSON.parse(cached) : null;
+    let box: E2bBox | null = cached ? JSON.parse(cached) : null;
 
     if (box) {
         // Keep it alive for another stretch; a vanished sandbox is replaced.
@@ -458,37 +503,10 @@ const e2b = async (env: SandboxEnv, uid: string, key: string): Promise<Backend> 
         });
         if (!r.ok) box = null;
     }
-    if (!box) {
-        const r = await fetch(`${E2B_API}/sandboxes`, {
-            method: 'POST', headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ templateID: E2B_TEMPLATE, timeout: REUSE_SECONDS, metadata: { app: 'potok' } })
-        });
-        if (!r.ok) await failed(r, tell().sandboxNotCreated('E2B'));
-        const s: any = await r.json();
-        box = { id: s.sandboxID, domain: s.domain || 'e2b.app', token: s.envdAccessToken };
-    }
+    if (!box) box = await createE2b(key, { timeout: REUSE_SECONDS });
     await kv.put(boxName(uid, 'e2b'), JSON.stringify(box), REUSE_SECONDS);
 
-    const execute = async (code: string, language = 'python'): Promise<string> => {
-        const r = await fetch(`https://49999-${box!.id}.${box!.domain}/execute`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...(box!.token ? { 'X-Access-Token': box!.token } : {}) },
-            body: JSON.stringify({ code, language })
-        });
-        if (!r.ok) await failed(r, 'E2B execute');
-        // The answer is a stream of JSON lines: output, results, errors.
-        const parts: string[] = [];
-        for (const line of (await r.text()).split('\n')) {
-            if (!line.trim()) continue;
-            try {
-                const m = JSON.parse(line);
-                if (m.type === 'stdout' || m.type === 'stderr') parts.push(m.text);
-                else if (m.type === 'result') parts.push(m.text || m.markdown || JSON.stringify(m.json ?? ''));
-                else if (m.type === 'error') parts.push(`${m.name}: ${m.value}\n${m.traceback || ''}`);
-            } catch { /* keep-alives */ }
-        }
-        return clip(parts.join('') || '(no output)');
-    };
+    const execute = async (code: string, language = 'python'): Promise<string> => clip((await executeE2b(box!, code, language)) || '(no output)');
     const py = (s: string) => JSON.stringify(s);
     // Code, commands and files all run in the kernel; it starts each in the
     // same home, so "~", relative paths and the working directory agree.

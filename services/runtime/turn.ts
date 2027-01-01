@@ -1,6 +1,6 @@
 import { AskedRun, KAGGLE_RUN, askedRun } from '../kaggleCore';
 import {
-    CodeCheck, KAGGLE_PEEK, KAGGLE_RULE, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
+    CodeCheck, KAGGLE_PEEK, KAGGLE_RULE, KAGGLE_TRY, Trial, trialFaults, trialIn, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
 } from '../kaggleCheck';
 import { alwaysAsked } from '../toolPermissions';
 import { AISettings, BoardMember, TerminalEntry, TokenUsage } from '../../types';
@@ -57,12 +57,19 @@ export const SHORTENED_RESULT_CHARS = 700;
  */
 export const reasoningFor = (round: number): 'low' | 'minimal' => round === 0 ? 'low' : 'minimal';
 
-/** A review that takes longer is done without: a whole reply on the server has a deadline. */
-const REVIEW_TIMEOUT_MS = 75_000;
+/** A review and a trial that take longer are done without: a whole reply on the server has a deadline. */
+const CHECK_TIMEOUT_MS = 120_000;
+/** The first model asked to review gets this much of it, the rest is for a second one. */
+const FIRST_REVIEW_MS = 70_000;
+/** A model that has not begun by then is taken for silent, and another is asked. */
+const REVIEW_SILENCE_MS = 35_000;
 /** Code is not sent back later than this into a reply, so that the person still has time to answer. */
-const REWRITE_UNTIL_MS = 450_000;
+const REWRITE_UNTIL_MS = 480_000;
 /** A whole script is long, and free models write slowly. */
 const CODE_WRITING_MS = 330_000;
+
+/** Outgoing requests a trial may take only if this many are left: the person still has to be asked. */
+const TRIAL_NEEDS = 24;
 
 /** Rounds of tool calls allowed before the bot must answer with prose. */
 export const MAX_TOOL_ROUNDS = 10;
@@ -84,9 +91,10 @@ export type ToolPolicy = 'off' | 'ask' | 'auto';
 /**
  * Asks the person whose accounts a tool would act on. `foreign` means the bot
  * was set up by someone else, so its instructions are not theirs. `check` is
- * what the service found in code the person is asked to allow.
+ * what the service found in code the person is asked to allow. Only `true` is
+ * a yes; 'unanswered' means the time ran out and nobody refused.
  */
-export type ToolApprover = (botName: string, toolName: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck) => Promise<boolean>;
+export type ToolApprover = (botName: string, toolName: string, args: Record<string, any>, reason?: 'foreign', check?: CodeCheck) => Promise<boolean | 'unanswered'>;
 
 // --- Tool servers ---------------------------------------------------------------
 
@@ -374,7 +382,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const external: McpTool[] = [];
     const serverOf = new Map<McpTool, string>();
     const notes: string[] = [];
-    let peekAt: McpConnection | undefined;
+    let peekAt: McpConnection | undefined, tryAt: McpConnection | undefined;
 
     // A foreign bot's every external call waits for the invoker's yes. With
     // no one to ask (a task on the server) it gets no external tools at all.
@@ -393,6 +401,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                 for (const tool of outcome.value.tools) {
                     // The service's own: a bot choosing addresses could carry the board's texts out in them.
                     if (tool.name === KAGGLE_PEEK) { peekAt = outcome.value; continue; }
+                    if (tool.name === KAGGLE_TRY) { tryAt = outcome.value; continue; }
                     if (toolOwner.has(tool.name) || isBuiltin(tool.name)) continue;
                     toolOwner.set(tool.name, outcome.value);
                     serverOf.set(tool, urls[i]);
@@ -422,8 +431,9 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const set = discussion?.task || assignment?.goal;
     const asked = [...memory.window.filter(m => !m.isAgentReply && m.authorId !== agent.id).map(m => m.content), ...(set ? [set] : [])];
     const mayRun = offered.some(tool => tool.name === KAGGLE_RUN);
+    const dataAt = [...new Set([...asked].reverse().flatMap(addressesIn))].slice(0, MAX_PEEKS);
     const samples = mayRun && peekAt ? (await Promise.all(
-        [...new Set([...asked].reverse().flatMap(addressesIn))].slice(0, MAX_PEEKS).map(async url => {
+        dataAt.map(async url => {
             const seen = await store.mcp.call(peekAt!, KAGGLE_PEEK, { url })
                 .catch(error => `Could not be read from here (${error instanceof Error ? error.message : String(error)}). It may still open on Kaggle.`);
             return untrusted(`beginning and end of ${url}`, clip(seen, MAX_TOOL_RESULT_LENGTH));
@@ -509,27 +519,53 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const began = Date.now();
     let timesSentBack = 0;
     let rewriting = false;
-    /** Code for Kaggle against the task, the plan and the data, before a person is asked. */
+    /** The model that last answered: after a switch, not the one the bot is set to, which may be silent still. */
+    let writer = model;
+    /** Another person's bot, or a wish to be asked about every tool, means no trial: it would run unasked. */
+    const tryCode = async (run: AskedRun): Promise<Trial | undefined> => {
+        if (!tryAt || foreign || toolPolicy !== 'auto' || run.machine !== 'cpu' || run.datasets.length
+            || (settings.budget && settings.budget.left() < TRIAL_NEEDS)) return undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<Trial>(resolve => { timer = setTimeout(() => resolve({ state: 'unavailable' }), CHECK_TIMEOUT_MS); });
+        return Promise.race([late, store.mcp.call(tryAt, KAGGLE_TRY, { code: run.code, urls: dataAt }).then(trialIn)])
+            .catch((error): Trial => { console.warn('[Kaggle] Code not tried:', error); return { state: 'unavailable' }; })
+            .finally(() => clearTimeout(timer));
+    };
+    /** Remarks of the first model that gives any answer worth reading; null when none did. */
+    const reviewCode = async (prompt: string): Promise<string[] | null> => {
+        const until = Date.now() + CHECK_TIMEOUT_MS;
+        const reviewers = [...new Set([writer, settings.fallbackModel?.trim() || model, model])].slice(0, 2);
+        for (const [i, reviewer] of reviewers.entries()) {
+            const left = Math.min(until - Date.now(), i === 0 && reviewers.length > 1 ? FIRST_REVIEW_MS : CHECK_TIMEOUT_MS);
+            if (left < 10_000 || (settings.budget && settings.budget.left() < BUDGET_RESERVE + 2)) return null;
+            const limit = AbortSignal.timeout(left);
+            const answer = await complete({
+                messages: [{ role: 'user', content: prompt }],
+                // Streamed, so that silence is told from slow thinking.
+                model: reviewer, temperature: 0.1, json: true, maxTokens: 6000, reasoning: i === 0 ? 'medium' : 'low', timeoutMs: REVIEW_SILENCE_MS, onDelta: () => { },
+                signal: signal ? AbortSignal.any([signal, limit]) : limit
+            }, settings).catch(error => {
+                if (signal?.aborted) throw error;
+                console.warn(`[Kaggle] Code not reviewed by ${reviewer}:`, error);
+                return null;
+            });
+            if (answer) usage = addUsage(usage, answer.usage);
+            const remarks = readReview(extractJson(answer?.content));
+            if (remarks) return remarks;
+        }
+        return null;
+    };
+    /** Code for Kaggle against the task, the plan and the data, and tried where it can do no harm, before a person is asked. */
     const checkCode = async (run: AskedRun): Promise<CodeCheck> => {
         const task = [...asked.slice(-1), ...(assignment ? [assignment.instruction] : [])].join('\n\n');
         // “Correct it and run again” means little without what was asked before.
         const whole = set ? task : asked.slice(-3).join('\n\n');
         const faults = codeFaults(run, task, settings.language);
-        if (settings.budget && settings.budget.left() < BUDGET_RESERVE + 2) return { problems: faults, reviewed: false };
-        // All attempts together, not each.
-        const limit = AbortSignal.timeout(REVIEW_TIMEOUT_MS);
-        const answer = await complete({
-            messages: [{ role: 'user', content: reviewPrompt(run, whole, brief, samples, settings.language) }],
-            model, temperature: 0.1, json: true, maxTokens: 6000, reasoning: 'medium', timeoutMs: REVIEW_TIMEOUT_MS,
-            signal: signal ? AbortSignal.any([signal, limit]) : limit
-        }, settings).catch(error => {
-            if (signal?.aborted) throw error;
-            console.warn('[Kaggle] Code not reviewed:', error);
-            return null;
-        });
-        if (answer) usage = addUsage(usage, answer.usage);
-        const remarks = readReview(extractJson(answer?.content));
-        return { problems: [...faults, ...(remarks ?? [])], reviewed: remarks !== null };
+        const [trial, remarks] = await Promise.all([tryCode(run), reviewCode(reviewPrompt(run, whole, brief, samples, settings.language))]);
+        return {
+            problems: [...faults, ...trialFaults(trial, task, settings.language), ...(remarks ?? [])], reviewed: remarks !== null,
+            ...(trial ? { trial: trial.state } : {})
+        };
     };
 
     let waitRequest: TurnResult['wait'];
@@ -582,6 +618,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
             completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, ...codeTime }, settings);
         }
         usage = addUsage(usage, completion.usage);
+        writer = completion.asked ?? writer;
 
         // A call printed as text rather than made: made here instead of shown.
         if (completion.toolCalls.length === 0 && offer) {
@@ -657,7 +694,11 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                         if (!approveTool) {
                             return { role: 'tool', tool_call_id: call.id, content: 'This tool call needs a person to approve it, and no one is here. Continue without it and say so.' };
                         }
-                        if (!(await approveTool(agent.name, call.name, args, foreign ? 'foreign' : undefined, check))) {
+                        const answer = await approveTool(agent.name, call.name, args, foreign ? 'foreign' : undefined, check);
+                        if (answer === 'unanswered') {
+                            return { role: 'tool', tool_call_id: call.id, content: 'Nobody answered the request in time, so nothing was started. This is not a refusal: do not say that it was declined. Continue without it, say that the time to answer ran out, and that you can be asked again.' };
+                        }
+                        if (answer !== true) {
                             return { role: 'tool', tool_call_id: call.id, content: 'The operator declined this tool call. Continue without it and say so.' };
                         }
                         approvedOnce.add(call.name);

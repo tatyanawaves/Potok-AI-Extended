@@ -45,14 +45,23 @@ describe('tool requests from the server', () => {
         rest.create = async (c: string, d: any, id: string) => { args = d.args; return create(c, d, id); };
         rest.get = async (p: string) => { left--; return get(p); };
         const code = 'x = 1\n'.repeat(4000);
-        expect(await approvalVia(rest, 'b', 'bob', async ms => { pauses.push(ms); }, { left: () => left })('H', 'kaggle_run', { code })).toBe(false);
+        expect(await approvalVia(rest, 'b', 'bob', async ms => { pauses.push(ms); }, { left: () => left })('H', 'kaggle_run', { code })).toBe('unanswered');
         expect(JSON.parse(args).code).toBe(code);
-        expect(left).toBe(13);
-        expect([pauses[0], Math.max(...pauses)]).toEqual([1500, 20000]);
-        // Even the four minutes a run is given take under twenty looks.
-        let waited = 0, looks = 0;
-        for (const p of [...pauses, ...Array(20).fill(20000)]) { if (waited >= 240000) break; waited += p; looks++; }
-        expect(looks).toBeLessThan(20);
+        expect(pauses.length).toBeLessThan(22);
+        expect(left).toBeGreaterThanOrEqual(13);
+        expect(Math.round(pauses.reduce((a, b) => a + b))).toBe(240000);
+    });
+
+    it('gives the whole time even with few requests to spare, and no look past them', async () => {
+        for (const start of [14, 18, 24]) {
+            let left = start;
+            const pauses: number[] = [];
+            const { rest } = fakeRest(null);
+            const get = rest.get;
+            rest.get = async (p: string) => { left--; return get(p); };
+            expect(await approvalVia(rest, 'b', 'bob', async ms => { pauses.push(ms); }, { left: () => left })('H', 'kaggle_run', {})).toBe('unanswered');
+            expect([left >= 13, Math.round(pauses.reduce((a, b) => a + b))], String(start)).toEqual([true, 240000]);
+        }
     });
 
     it('takes a no as a no', async () => {

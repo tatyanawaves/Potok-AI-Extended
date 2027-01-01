@@ -12,14 +12,25 @@ import { untrusted } from './untrusted';
 
 /** Reads the beginning and end of a file; called by the service, never offered to a bot. */
 export const KAGGLE_PEEK = 'kaggle_peek';
+/** Runs code apart before the person is asked; called by the service too, and never offered. */
+export const KAGGLE_TRY = 'kaggle_try';
 export const MAX_PEEKS = 3;
 /** Times code goes back to the bot before the person sees it, remarks and all. */
 export const MAX_SENT_BACK = 2;
+
+/** How a trial without internet went. `unavailable`: nothing can be said about the code. */
+export interface Trial {
+    state: 'passed' | 'failed' | 'unfinished' | 'unavailable' | 'nokey';
+    error?: string;
+    files?: string[];
+}
 
 export interface CodeCheck {
     problems: string[];
     /** Whether a model compared the code with the task; false when it did not answer. */
     reviewed: boolean;
+    /** Missing when the code was not tried at all. */
+    trial?: Trial['state'];
 }
 
 /** Addresses of data in what people wrote, the first ones first. */
@@ -32,7 +43,7 @@ export const KAGGLE_RULE = `Code for kaggle_run is a real calculation that peopl
 - Parse files by the real lines in your context, not from memory: separator, header, marks for missing values, text after the data. If no lines are shown, make the parser check what it finds.
 - After reading, print how many rows there are and the first and last date, and raise an error when there are none or they are not what is expected. Never hide a read error, and never fill missing data with zeros or made-up values.
 - Keep arrays that go together the same length, and follow one row through the whole script in your head before you send it.
-- Save every file the task asks for under the name it gives, print the main numbers, and set internet to true when the code downloads anything.`;
+- Save every file the task asks for under the name it gives, as soon as its numbers are ready and not all at the end. Give a file the quantity the task names, not one you corrected in between. Print the main numbers, and set internet to true when the code downloads anything.`;
 
 const TEXT = {
     ru: {
@@ -41,7 +52,9 @@ const TEXT = {
         hides: 'Ошибки чтения данных молча пропускаются, и расчёт может пойти без данных.',
         files: (names: string) => `Код не сохраняет файлы из задания: ${names}`,
         internet: 'Код скачивает данные или библиотеки, а интернет для запуска не включён.',
-        strange: (hosts: string) => `Код обращается к адресам, которых нет в задании: ${hosts}`
+        strange: (hosts: string) => `Код обращается к адресам, которых нет в задании: ${hosts}`,
+        stopped: (error: string) => `Пробный прогон остановился с ошибкой: ${error}`,
+        notMade: (names: string) => `Пробный прогон дошёл до конца, но не создал файлы из задания: ${names}`
     },
     en: {
         admits: (q: string) => `The code itself says it is simplified, guessed or a placeholder: ${q}`,
@@ -49,7 +62,9 @@ const TEXT = {
         hides: 'Errors in reading the data are silently skipped, so the run may go on without data.',
         files: (names: string) => `The code does not save files the task asks for: ${names}`,
         internet: 'The code downloads data or libraries, but the run has no internet access.',
-        strange: (hosts: string) => `The code uses addresses the task does not name: ${hosts}`
+        strange: (hosts: string) => `The code uses addresses the task does not name: ${hosts}`,
+        stopped: (error: string) => `A trial run stopped with an error: ${error}`,
+        notMade: (names: string) => `A trial run reached the end but did not make the files the task asks for: ${names}`
     },
     kk: {
         admits: (q: string) => `Код өзін жеңілдетілген, болжамды немесе уақытша деп атайды: ${q}`,
@@ -57,13 +72,40 @@ const TEXT = {
         hides: 'Деректерді оқу қателері үнсіз өткізіліп жіберіледі, есептеу дерексіз жүруі мүмкін.',
         files: (names: string) => `Код тапсырмадағы файлдарды сақтамайды: ${names}`,
         internet: 'Код деректерді немесе кітапханаларды жүктейді, бірақ іске қосуға интернет қосылмаған.',
-        strange: (hosts: string) => `Код тапсырмада жоқ мекенжайларға жүгінеді: ${hosts}`
+        strange: (hosts: string) => `Код тапсырмада жоқ мекенжайларға жүгінеді: ${hosts}`,
+        stopped: (error: string) => `Сынақ іске қосу қатемен тоқтады: ${error}`,
+        notMade: (names: string) => `Сынақ іске қосу соңына жетті, бірақ тапсырмадағы файлдарды жасамады: ${names}`
     }
 };
 
 const ADMITS = /placeholder|for (?:simplicity|brevity|now\b)|to simplify|simplified (?:approach|version|model)|\b(?:i'?ll|i will|let'?s|we'?ll) (?:just |also )?(?:assume|guess|pretend|skip)|given (?:the )?(?:constraints|uncertainty)|getting messy|not implemented|\bTODO\b|\bFIXME\b|proper way|заглушк|для простоты|упрощённ|упрощенн|\bдопустим\b|предположим/i;
 
 const hostOf = (address: string): string => { try { return new URL(address).hostname; } catch { return ''; } };
+
+/** Files the task asks for, by the names it gives; data files at an address are not among them. */
+const filesAsked = (task: string): string[] => {
+    const words = addressesIn(task).reduce((text, address) => text.replaceAll(address, ' '), task);
+    return [...new Set(words.match(/[\w-]+\.(?:png|jpe?g|svg|pdf|csv|tsv|xlsx|json|txt|md|html|parquet|npy|npz|pkl)\b/gi) ?? [])];
+};
+
+/** What a trial showed to be wrong, for the bot and the person. */
+export const trialFaults = (trial: Trial | undefined, task: string, language?: string): string[] => {
+    const t = TEXT[language as keyof typeof TEXT] ?? TEXT.ru;
+    if (trial?.state === 'failed') return [t.stopped(clip(String(trial.error || '?'), 900))];
+    if (trial?.state !== 'passed') return [];
+    const made = new Set((trial.files ?? []).map(name => name.split('/').pop()));
+    const missing = filesAsked(task).filter(name => !made.has(name));
+    return missing.length ? [t.notMade(missing.slice(0, 8).join(', '))] : [];
+};
+
+/** The service's own tool answers in JSON; anything else says nothing about the code. */
+export const trialIn = (answer: string): Trial => {
+    try {
+        const trial = JSON.parse(answer);
+        if (['passed', 'failed', 'unfinished', 'unavailable', 'nokey'].includes(trial?.state)) return trial;
+    } catch { /* an error in words */ }
+    return { state: 'unavailable' };
+};
 
 /** Faults that need no model to be seen. `task` is what the person asked for. */
 export const codeFaults = (run: AskedRun, task: string, language?: string): string[] => {
@@ -77,9 +119,7 @@ export const codeFaults = (run: AskedRun, task: string, language?: string): stri
     if (/except[^\n:]*:\s*(?:#[^\n]*)?\s*(?:pass|continue)\b/.test(code)) faults.push(t.hides);
 
     const given = addressesIn(task);
-    const words = given.reduce((text, address) => text.replaceAll(address, ' '), task);
-    const missing = [...new Set(words.match(/[\w-]+\.(?:png|jpe?g|svg|pdf|csv|tsv|xlsx|json|txt|md|html|parquet|npy|npz|pkl)\b/gi) ?? [])]
-        .filter(name => !code.includes(name));
+    const missing = filesAsked(task).filter(name => !code.includes(name));
     if (missing.length) faults.push(t.files(missing.slice(0, 8).join(', ')));
 
     const used = addressesIn(code);
@@ -105,9 +145,9 @@ ${untrusted('the script', run.code)}
 
 Check, in this order:
 1. Data. Take a real line of each file above and walk it through the parsing code: separator, header, marks for missing values, text after the data. Does anything get read? Is it the right column and unit?
-2. Method. List what the plan and the task demand (unit of time, model, corrections, search, repeats, threshold, every variant) and find each in the code. Anything replaced by something simpler, or repeated outside the loop where it belongs inside, is a fault.
-3. Running. Arrays of different length, wrong unpacking, names used before they exist, anything that stops the script.
-4. Output. Every file and number asked for is made, from calculated values and not constants.
+2. Method. List what the plan and the task demand (unit of time, model, corrections, search, repeats, threshold, every variant) and find each in the code. Anything replaced by something simpler, or repeated outside the loop where it belongs inside, is a fault. A hypothesis with a direction needs a test that looks at the direction.
+3. Running. Arrays of different length, wrong unpacking, names used before they exist, anything that stops the script. Go through every variant separately: a variant with fewer columns has fewer coefficients, so an index right for one can be past the end for another.
+4. Output. Every file and number asked for is made, from calculated values and not constants, and holds the quantity the task names.
 Report only faults you can point to in the code; matters of style, or choices the plan leaves open, are not faults.
 
 Answer with JSON only: {"problems": ["what is wrong, where, and how to correct it", …]}, at most 6, the most serious first, each one or two sentences in ${LANGUAGES[language ?? ''] ?? 'Russian'}. When there are none: {"problems": []}.`;
