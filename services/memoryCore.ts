@@ -195,10 +195,11 @@ export const stem = (word: string): string => {
     return (stripped.length >= 3 ? stripped : word).slice(0, 7);
 };
 
-export const terms = (text: string): string[] =>
+const wordsOf = (text: string): string[] =>
     (text.toLowerCase().replace(/ё/g, 'е').match(/[\p{L}\p{N}]+/gu) || [])
-        .filter(w => w.length > 1 && !STOP_WORDS.has(w))
-        .map(stem);
+        .filter(w => w.length > 1 && !STOP_WORDS.has(w));
+
+export const terms = (text: string): string[] => wordsOf(text).map(stem);
 
 /**
  * Ranks documents by relevance to a query: BM25, the standard lexical ranking,
@@ -215,21 +216,33 @@ export const rankByRelevance = <T>(
     const q = [...new Set(terms(query))];
     if (q.length === 0 || docs.length === 0) return [];
 
-    const docTerms = docs.map(d => terms(textOf(d)));
-    const avgLen = docTerms.reduce((s, t) => s + t.length, 0) / docTerms.length || 1;
+    // Only the words of the query are counted: on the server every word of a
+    // whole library costs processor time, of which a reply has little.
+    const wanted = new Set(q);
+    // A stem keeps the first three letters of its word.
+    const starts = new Set(q.map(term => term.slice(0, 3)));
     const df = new Map<string, number>();
-    docTerms.forEach(t => new Set(t).forEach(term => df.set(term, (df.get(term) || 0) + 1)));
+    const counted = docs.map(doc => {
+        const words = wordsOf(textOf(doc));
+        const tf = new Map<string, number>();
+        for (const word of words) {
+            if (!starts.has(word.slice(0, 3))) continue;
+            const term = stem(word);
+            if (wanted.has(term)) tf.set(term, (tf.get(term) || 0) + 1);
+        }
+        for (const term of tf.keys()) df.set(term, (df.get(term) || 0) + 1);
+        return { doc, tf, length: words.length };
+    });
+    const avgLen = counted.reduce((s, d) => s + d.length, 0) / counted.length || 1;
 
     const k1 = 1.2, b = 0.75, n = docs.length;
-    const scored = docs.map((doc, i) => {
-        const tf = new Map<string, number>();
-        docTerms[i].forEach(term => tf.set(term, (tf.get(term) || 0) + 1));
+    const scored = counted.map(({ doc, tf, length }) => {
         let score = 0;
         for (const term of q) {
             const f = tf.get(term) || 0;
             if (!f) continue;
             const idf = Math.log(1 + (n - (df.get(term) || 0) + 0.5) / ((df.get(term) || 0) + 0.5));
-            score += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * docTerms[i].length / avgLen));
+            score += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * length / avgLen));
         }
         return { doc, score };
     });
@@ -308,14 +321,16 @@ export const packVector = (vector: number[]): string => {
     return btoa(binary);
 };
 
-export const unpackVector = (packed: string): number[] => {
+const floatsOf = (packed: string): Float32Array => {
     const binary = atob(packed);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return Array.from(new Float32Array(bytes.buffer));
+    return new Float32Array(bytes.buffer);
 };
 
-export const cosine = (a: number[], b: number[]): number => {
+export const unpackVector = (packed: string): number[] => Array.from(floatsOf(packed));
+
+export const cosine = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
     if (a.length !== b.length || a.length === 0) return 0;
     let dot = 0, na = 0, nb = 0;
     for (let i = 0; i < a.length; i++) {
@@ -353,7 +368,7 @@ export const rankHybrid = (
     const lexical = rankByRelevance(query, notes, n => n.text, notes.length);
     const semantic = notes
         .filter(n => n.embedding && n.embeddingModel === model)
-        .map(n => ({ note: n, score: cosine(queryVector, unpackVector(n.embedding!)) }))
+        .map(n => ({ note: n, score: cosine(queryVector, floatsOf(n.embedding!)) }))
         .filter(s => s.score >= MIN_SIMILARITY)
         .sort((a, b) => b.score - a.score);
 

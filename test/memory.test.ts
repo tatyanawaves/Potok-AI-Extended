@@ -94,6 +94,8 @@ describe('retrieval', () => {
 
     it('returns nothing for an empty query', () => {
         expect(rankByRelevance('и в на', [{ t: 'x' }], d => d.t)).toEqual([]);
+        // Word forms and two-letter words still meet, though only the query's words are counted.
+        expect(rankByRelevance('отчёт ии', [{ t: 'план' }, { t: 'об отчётах' }, { t: 'про ИИ' }], d => d.t, 3).map(d => d.t).sort()).toEqual(['об отчётах', 'про ИИ']);
     });
 });
 

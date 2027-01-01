@@ -623,13 +623,13 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         }
         let completion: Completion;
         try {
-            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, reasoning: rewriting ? 'low' : reasoningFor(round), ...codeTime }, settings);
+            completion = await complete({ messages, tools: offer, model: settings.wholeAnswers ? writer : model, temperature, signal, onDelta, reasoning: rewriting ? 'low' : reasoningFor(round), ...codeTime }, settings);
         } catch (error) {
             // A model without vision: the same request, the pictures replaced by a note.
             if (!pictures.size || !refusedImages(error)) throw error;
             pictures.clear();
             messages.splice(0, messages.length, ...withoutPictures(messages));
-            completion = await complete({ messages, tools: offer, model, temperature, signal, onDelta, ...codeTime }, settings);
+            completion = await complete({ messages, tools: offer, model: settings.wholeAnswers ? writer : model, temperature, signal, onDelta, ...codeTime }, settings);
         }
         usage = addUsage(usage, completion.usage);
         writer = completion.asked ?? writer;

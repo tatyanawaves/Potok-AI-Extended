@@ -144,6 +144,7 @@ export const openRuntime = async (
     const settings: AISettings = {
         ...params.settings,
         usageHooks,
+        wholeAnswers: true,
         openRouterKey: secrets.apiKey,
         openRouterModel: params.settings.openRouterModel || '',
         aiProvider: 'openrouter',

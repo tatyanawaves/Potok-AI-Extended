@@ -159,6 +159,7 @@ const replyWithin = async (
     settings.usageHooks = usage;
     // Free-plan Workers get 50 outgoing requests per run: the bot wraps up in time.
     settings.budget = budget;
+    settings.wholeAnswers = true;
 
     const drafts = draftWriter(rest, boardId, channelId, uid, budget);
     const idOf = (name: string) => members.find(m => m.name === name)?.id || name;

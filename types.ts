@@ -128,6 +128,11 @@ export interface AISettings {
     hold?: number;
   };
   /**
+   * Server only, never stored: answers are taken whole, not word by word. Reading
+   * thousands of pieces costs more processor time than the free plan gives a reply.
+   */
+  wholeAnswers?: boolean;
+  /**
    * Embedding model on the same API, for finding notes by meaning. Empty
    * means keyword search only.
    */

@@ -126,6 +126,38 @@ describe('complete: streaming', () => {
     });
 });
 
+describe('complete: whole answers, as on the server', () => {
+    const server = { ...settings, openRouterModel: 'paid/model', wholeAnswers: true };
+
+    it('asks for no stream and shows only what is said before a tool call', async () => {
+        const bodies: any[] = [], seen: string[] = [];
+        let message: any = { content: 'Запускаю.', tool_calls: [{ id: '1', function: { name: 'run', arguments: '{}' } }] };
+        vi.stubGlobal('fetch', vi.fn(async (_: string, init: any) => { bodies.push(JSON.parse(init.body)); return json(200, { choices: [{ message }] }); }));
+        const first = await complete({ ...request, onDelta: t => seen.push(t) }, server);
+        message = { content: 'Готово.' };
+        await complete({ ...request, onDelta: t => seen.push(t) }, server);
+        expect(bodies.map(b => b.stream)).toEqual([undefined, undefined]);
+        expect([first.toolCalls.length, seen]).toEqual([1, ['Запускаю.']]);
+    });
+
+    it('waits for long code as long as a stream would, and no longer', async () => {
+        vi.useFakeTimers();
+        try {
+            const after = (seconds: number) => vi.stubGlobal('fetch', vi.fn(() => new Promise(r => setTimeout(() => r(json(200, { choices: [{ message: { content: 'код' } }] })), seconds * 1000))));
+            const ask = (writingLimitMs?: number) => complete({ ...request, onDelta: () => { }, writingLimitMs }, server).then(r => r.content, (e: Error) => e.message);
+            after(300);
+            const code = ask(330_000), usual = ask();
+            await vi.advanceTimersByTimeAsync(301_000);
+            expect(await code).toBe('код');
+            expect(await usual).toMatch(/504.*120 с/);
+            after(400);
+            const never = ask(330_000);
+            await vi.advanceTimersByTimeAsync(331_000);
+            expect(await never).toMatch(/504.*330 с/);
+        } finally { vi.useRealTimers(); }
+    });
+});
+
 describe('complete: the person\'s fallback model', () => {
     it('takes over from a busy paid model', async () => {
         const asked = mockFetch(m => m === 'paid/model' ? json(503, { error: { message: 'overloaded' } }) : ok(m));

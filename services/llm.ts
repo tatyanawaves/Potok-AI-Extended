@@ -419,7 +419,8 @@ export const complete = async (
     // Understood by OpenRouter for reasoning models and ignored by the rest.
     if (openRouter && request.reasoning) body.reasoning = { effort: request.reasoning };
     if (request.tools?.length) body.tools = request.tools;
-    if (request.onDelta) body.stream = true;
+    const stream = Boolean(request.onDelta) && !settings?.wholeAnswers;
+    if (stream) body.stream = true;
     // OpenRouter adds what the request cost, in dollars, to the usage block.
     if (openRouter) body.usage = { include: true };
     if (request.maxTokens) body.max_tokens = request.maxTokens;
@@ -451,7 +452,7 @@ export const complete = async (
     request.signal?.addEventListener('abort', onUserStop);
 
     let began = 0, wroteAt = 0;
-    const patience = request.timeoutMs ?? (request.onDelta ? SILENCE_TIMEOUT_MS : ANSWER_TIMEOUT_MS);
+    const patience = request.timeoutMs ?? (stream ? SILENCE_TIMEOUT_MS : Math.max(ANSWER_TIMEOUT_MS, request.writingLimitMs ?? 0));
     const send = () => {
         attempt = new AbortController();
         timedOut = false;
@@ -468,7 +469,8 @@ export const complete = async (
             timedOut = true;
             attempt?.abort();
         };
-        limit = setTimeout(checkLimit, ATTEMPT_LIMIT_MS);
+        // Whether a whole answer is being written cannot be seen: it has its patience and no more.
+        if (stream) limit = setTimeout(checkLimit, ATTEMPT_LIMIT_MS);
         return fetch(`${baseUrl}/chat/completions`, {
             method: 'POST',
             headers,
@@ -534,6 +536,8 @@ export const complete = async (
             if (response.ok) {
                 const { message, data } = answer;
                 if (message) {
+                    // What a bot says before its tools run is shown while they do; a last word is posted anyway.
+                    if (!stream && message.content && message.tool_calls?.length) request.onDelta?.(message.content);
                     const usage = usageFrom(data);
                     await reportUsage(usage, settings);
                     request.signal?.removeEventListener('abort', onUserStop);
