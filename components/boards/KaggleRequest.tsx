@@ -21,7 +21,7 @@ const TEXT = {
         nobudget: 'Пробного прогона не было: у этого ответа не осталось запросов к серверу. Код может остановиться с ошибкой.',
         onkaggle: 'Пробного прогона не было: расчёт на видеокарте, TPU или с наборами данных Kaggle можно проверить только на Kaggle.',
         unasked: 'Пробного прогона не было: код этого бота не запускается без вашего разрешения.',
-        down: 'Сайт с данными сейчас не отвечает:', stops: 'Пока он не откроется, расчёт остановится на чтении данных. Лучше отклонить запрос и попросить бота позже.',
+        down: 'Сервис не смог открыть данные из своей сети:', stops: 'На Kaggle сеть другая, там они могут открыться. Но на настоящих строках код не проверен и может остановиться на их чтении.',
         why: 'Причина',
         nokey: 'Пробного прогона не было: для него нужен ваш ключ E2B (Настройки → «Песочницы кода»). Код может остановиться с ошибкой.',
         wait: 'На ответ есть 4 минуты. Потом ничего не запустится, и бота можно будет попросить ещё раз.'
@@ -41,7 +41,7 @@ const TEXT = {
         nobudget: 'There was no trial run: this reply had no server requests left for it. The code may stop with an error.',
         onkaggle: 'There was no trial run: work on a graphics card, a TPU or Kaggle datasets can only be tried on Kaggle.',
         unasked: 'There was no trial run: this bot’s code does not run without your permission.',
-        down: 'The site with the data does not answer now:', stops: 'Until it opens, the run will stop at reading the data. Better to deny this and ask the bot later.',
+        down: 'The service could not open the data from its own network:', stops: 'Kaggle has another network, and they may open there. But the code was not checked on the real lines and may stop at reading them.',
         why: 'Reason',
         nokey: 'There was no trial run: it needs your E2B key (Settings → “Code sandboxes”). The code may stop with an error.',
         wait: 'You have 4 minutes to answer. After that nothing starts, and you can ask the bot again.'
@@ -61,7 +61,7 @@ const TEXT = {
         nobudget: 'Сынақ іске қосу болған жоқ: бұл жауапта серверге сұраулар қалмады. Код қатемен тоқтауы мүмкін.',
         onkaggle: 'Сынақ іске қосу болған жоқ: бейнекартадағы, TPU-дағы немесе Kaggle деректер жинақтары бар есептеуді тек Kaggle-да тексеруге болады.',
         unasked: 'Сынақ іске қосу болған жоқ: бұл боттың коды сіздің рұқсатыңызсыз іске қосылмайды.',
-        down: 'Деректер сайты қазір жауап бермейді:', stops: 'Ол ашылғанша, есептеу деректерді оқу кезінде тоқтайды. Сұраудан бас тартып, боттан кейінірек сұраған дұрыс.',
+        down: 'Сервис деректерді өз желісінен аша алмады:', stops: 'Kaggle желісі басқа, онда олар ашылуы мүмкін. Бірақ код нақты жолдармен тексерілмеді және оларды оқу кезінде тоқтауы мүмкін.',
         why: 'Себебі',
         nokey: 'Сынақ іске қосу болған жоқ: оған сіздің E2B кілтіңіз керек (Баптаулар → «Код құмсалғыштары»). Код қатемен тоқтауы мүмкін.',
         wait: 'Жауап беруге 4 минут бар. Одан кейін ештеңе іске қосылмайды, боттан қайта сұрауға болады.'

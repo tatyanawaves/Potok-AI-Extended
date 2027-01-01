@@ -75,7 +75,7 @@ const reply = async (code: string, models: Record<string, 'down' | 'works' | 'mu
         if (method === 'initialize') return Response.json({ jsonrpc: '2.0', id, result: {} });
         if (method === 'tools/list') return Response.json({ jsonrpc: '2.0', id, result: { tools: ['kaggle_run', 'kaggle_peek', 'kaggle_try'].map(name => ({ name })) } });
         if (method !== 'tools/call') return new Response(null, { status: 202 });
-        if (params.name === 'kaggle_peek') { await fetch(params.arguments.url); return silentSite ? Response.json({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'the site did not answer (522)' }] } }) : said('1,2'); }
+        if (params.name === 'kaggle_peek') { await fetch(params.arguments.url); return silentSite ? Response.json({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: 'the site answered 522' }] } }) : said('1,2'); }
         // As the real one: a sandbox is made, used and deleted.
         if (params.name === 'kaggle_try') { tried.push(params.arguments); for (const step of ['create', 'run', 'delete']) await fetch(`https://e2b.test/${step}`); return said(silentSite ? JSON.stringify({ state: 'unavailable', error: `trial: no access to ${URL_A}`, down: [URL_A] }) : '{"state":"passed","files":["result.png"]}'); }
         return said('Started');
@@ -108,10 +108,10 @@ it('asks a third model about the code when the person\'s own are silent', async 
     expect(spent.length).toBeLessThanOrEqual(50);
 });
 
-it('tells the bot and the person that the site with the data is silent', async () => {
+it('tells the bot and the person that the service could not open the data', async () => {
     const { outcome, check, contexts } = await reply(CODE, { 'second:free': 'works' }, '50', undefined, true);
     expect(outcome).toEqual({ ok: true });
-    expect(contexts[0]).toContain('do not write the script');
+    expect(contexts[0]).toContain('Kaggle has another network');
     expect(check).toMatchObject({ trial: 'unavailable', down: [URL_A] });
     // Said once, in plain words, and not again as an error of the sandbox.
     expect(check.why).toBeUndefined();
@@ -152,5 +152,5 @@ it('leaves a note when the time is over in the middle of a step', async () => {
     });
     expect(stuck.outcome).toEqual({ ok: false, error: 'deadline' });
     expect(stuck.posted).toHaveLength(1);
-    expect(stuck.posted[0]).toContain('20');
+    expect(stuck.posted[0]).toContain('28');
 });

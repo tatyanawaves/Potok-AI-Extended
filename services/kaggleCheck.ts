@@ -23,7 +23,7 @@ export interface Trial {
     state: 'passed' | 'failed' | 'unfinished' | 'unavailable' | 'nokey';
     error?: string;
     files?: string[];
-    /** Data files whose site did not answer, so the script had to do without them; missing when nobody looked. */
+    /** Data files the service could not open, so the script had to do without them; missing when nobody looked. */
     down?: string[];
 }
 
@@ -35,19 +35,21 @@ export interface CodeCheck {
     trial?: Trial['state'] | 'nobudget' | 'onkaggle' | 'unasked';
     /** In the service's words, why there was no trial or no review. */
     why?: string;
-    /** Data the code reads from a site that does not answer now. */
+    /** Data the code reads that the service could not open from here. */
     down?: string[];
     /** Shown to be useless: cut short, or stopped in the trial. Nobody is asked about it. */
     unfit?: true;
 }
 
-/** How the service says that a site is silent or broken, as opposed to refusing us. */
-export const NO_ANSWER = 'the site did not answer';
+/** For the bot in place of a file's lines. Some sites let only some networks in, so this says nothing about Kaggle. */
+export const unreadable = (reason: string): string => `The service could not open this file from its own network (${reason}). That does not mean the site is down: Kaggle has another network and may well open it. Write the script all the same, but you have not seen the lines, so make it print the first ones, check separator, header and missing marks, and stop with a clear error when they are not as expected. Tell the person that the file could not be looked at beforehand.`;
 
-/** For the bot in place of a file's lines, before it writes anything. */
-export const unreadable = (reason: string): string => reason.includes(NO_ANSWER)
-    ? `Not available now: ${reason}. A run on Kaggle would stop at this file too. If the task needs it, do not write the script and do not call ${KAGGLE_RUN}: say which address does not answer and that you can be asked again when it opens. Go on only if the person knows the site is down and asked for the script anyway.`
-    : `Could not be read from here (${reason}). It may still open on Kaggle.`;
+/** A reply that announces a run or shows its script; the run itself is only ever a tool call. */
+export const promisesRun = (reply: string | null | undefined): boolean =>
+    /(?<!не )(?<![а-яё])(?:вызываю|запускаю)(?![а-яё])|(?:следующ|сейчас)[^.\n]{0,40}kaggle_run|іске қосамын|\b(?:calling|launching|starting)\b[^.\n]{0,60}(?:kaggle|script|calculation)|```python/i.test(reply || '');
+
+/** For a bot that ended its reply without the call it owed. */
+export const callNow = `Your reply ended without a call to ${KAGGLE_RUN}, so nothing was started and the person was not asked. Words do not start a run. If the script is ready, call ${KAGGLE_RUN} now with the whole of it. If it cannot be done, say plainly that nothing was started and why, and do not announce a run.`;
 
 /** Addresses of data in what people wrote, the first ones first. */
 export const addressesIn = (text: string): string[] =>

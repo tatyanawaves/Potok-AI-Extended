@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addressesIn, codeFaults, isUnfinished, readReview } from '../services/kaggleCheck';
+import { addressesIn, codeFaults, isUnfinished, readReview, promisesRun } from '../services/kaggleCheck';
 import { openAddress, peek } from '../worker/src/kaggle';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -37,6 +37,10 @@ fig.savefig('result.png'); a.to_csv('checks.csv')`;
     });
     it('leaves ordinary code alone', () => {
         expect(codeFaults(run('# mean of a year\nprint(1)  # now print', false), 'посчитай среднее')).toEqual([]);
+    });
+    it('tells a promised run from talk about runs', () => {
+        for (const promise of ['Вызываю расчёт:', 'Следующий вызов kaggle_run начнется с этого кода.', 'Calling kaggle_run with the script.', '```python\nprint(1)\n```']) expect(promisesRun(promise), promise).toBe(true);
+        for (const talk of [null, 'Расчёт через kaggle_run отклонён оператором.', 'Я не запускаю расчёт: нет данных.', 'Гипотеза подтверждена.']) expect(promisesRun(talk), String(talk)).toBe(false);
     });
     it('reads a review only when it is one', () => {
         expect(readReview({ problems: [' a\n b ', 5, ''] })).toEqual(['a b']);

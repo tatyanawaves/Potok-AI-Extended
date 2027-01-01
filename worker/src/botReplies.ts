@@ -39,7 +39,7 @@ type Json = (body: unknown, status: number) => Response;
  * person. The step in agentWorkflow.ts and the page (services/serverReplies.ts)
  * wait a little longer.
  */
-export const REPLY_DEADLINE_MS = 20 * 60_000;
+export const REPLY_DEADLINE_MS = 28 * 60_000;
 
 /** The Workflow binding, typed structurally so tests need no Cloudflare globals. */
 export interface ReplyWorkflowBinding {

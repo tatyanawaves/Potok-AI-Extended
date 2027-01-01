@@ -219,6 +219,31 @@ describe('tools offered to a bot', () => {
             { id: '2', authorId: 'u', authorName: 'Анна', content: `${'слово '.repeat(200)} Данные: https://data.example.org/t.csv (пропуски ***). Сохрани result.png`, timestamp: 2 }
         ];
         const GOOD = { ...RUN, internet: true, code: 'load("https://data.example.org/t.csv")\nsave("result.png")' };
+        it('reminds a bot once of a run it promised and did not ask for', async () => {
+            const wordy = async (said: any[], allowed = vi.fn(async () => true)) => {
+                const started: any[] = [], requests: any[] = [];
+                fakeMcp({ [`${url}&board=b`]: { tools: [{ name: 'kaggle_run' }], call: (_n, args) => { started.push(args); return 'Started'; } } });
+                vi.stubGlobal('fetch', vi.fn(async (_url: string, init: any) => {
+                    const body = JSON.parse(init.body);
+                    if (String(body.messages[0].content).startsWith('KAGGLE_CODE_REVIEW')) return Response.json({ choices: [{ message: { content: '{"problems":[]}' } }] });
+                    requests.push(body);
+                    return Response.json({ choices: [{ message: { content: null, ...said[Math.min(requests.length, said.length) - 1] } }], usage: { total_tokens: 1 } });
+                }));
+                const { reply } = await runBotTurn({ store: store(), agent: bot([url]), boardId: 'b', channelId: 'c', channelName: 'g', settings, approveTool: allowed } as any);
+                return { reply, started, requests, allowed };
+            };
+            const kept = await wordy([{ content: 'Вызываю расчёт:' }, { tool_calls: [call('kaggle_run', RUN)] }, { content: 'Запустил.' }]);
+            expect([kept.started.length, kept.requests.length, kept.reply]).toEqual([1, 3, 'Запустил.']);
+            expect(kept.requests[1].messages.at(-1).content).toContain('Words do not start a run');
+            const broken = await wordy([{ content: 'Вызываю расчёт:' }]);
+            expect([broken.started.length, broken.requests.length, broken.allowed.mock.calls.length]).toEqual([0, 2, 0]);
+            expect(broken.reply).toContain('Расчёт не запущен');
+            // After a no the bot owes nothing, whatever it says.
+            const refused = await wordy([{ tool_calls: [call('kaggle_run', RUN)] }, { content: 'Запускаю снова, если скажете.' }], vi.fn(async () => false));
+            expect([refused.requests.length, refused.reply]).toEqual([2, 'Запускаю снова, если скажете.']);
+            const plain = await wordy([{ content: 'Гипотеза подтверждена.' }]);
+            expect([plain.requests.length, plain.reply]).toEqual([1, 'Гипотеза подтверждена.']);
+        });
         it('shows the bot the data and the whole task before it writes', async () => {
             const { peeked, requests, reviewed } = await turn([GOOD], { approveTool: async () => true }, undefined, TASK);
             expect(peeked).toEqual(['https://data.example.org/t.csv']);

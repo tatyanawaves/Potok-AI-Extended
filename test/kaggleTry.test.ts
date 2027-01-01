@@ -73,7 +73,7 @@ describe('the sandbox of a trial', () => {
         await expect(broken.run('anna', 'kaggle_try', { code: 'print(1)' })).rejects.toThrow();
         expect(broken.calls.at(-1)[0]).toBe('DELETE');
     });
-    it('names the data whose site is silent, and not the one that refuses', async () => {
+    it('names the data it could not open', async () => {
         const report = JSON.stringify({ type: 'stdout', text: '@@TRIAL@@{"state":"unavailable","error":"trial: no access to https://data.example.org/down.csv"}\n' });
         const { run } = await world(() => new Response(report));
         const sandbox = globalThis.fetch;
@@ -84,8 +84,8 @@ describe('the sandbox of a trial', () => {
             return sandbox(url, init);
         }));
         const at = (name: string) => `https://data.example.org/${name}.csv`;
-        expect(JSON.parse(await run('anna', 'kaggle_try', { code: 'print(1)', urls: [at('down'), at('lost'), at('shut')] })).down.sort()).toEqual([at('down'), at('lost')]);
-        await expect(run('anna', 'kaggle_peek', { url: at('down') })).rejects.toThrow('the site did not answer (522)');
+        expect(JSON.parse(await run('anna', 'kaggle_try', { code: 'print(1)', urls: [at('down'), at('lost'), at('shut')] })).down.sort()).toEqual([at('down'), at('lost'), at('shut')]);
+        await expect(run('anna', 'kaggle_peek', { url: at('down') })).rejects.toThrow('the site answered 522');
         await expect(run('anna', 'kaggle_peek', { url: at('shut') })).rejects.toThrow('the site answered 403');
     });
     it('says when there is no key, and asks nobody for anything', async () => {

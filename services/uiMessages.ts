@@ -87,7 +87,7 @@ const ru = {
         taskNeedsKey: 'Нужен ключ API в настройках — задача пойдёт на нём',
         scheduleNeedsKey: 'Нужен ключ API в настройках — расписание будет работать на нём',
         replyFailed: 'Сервер не смог ответить',
-        replyTimeout: 'Сервер не ответил за 22 минуты — бот, похоже, завис. Попробуйте ещё раз.',
+        replyTimeout: 'Сервер не ответил за 30 минут — бот, похоже, завис. Попробуйте ещё раз.',
         notStarted: 'Сервер не подтвердил запуск. Повторите отправку.',
         noSandbox: 'Нужна облачная песочница: добавьте ключ E2B или Daytona в Настройках. Команды выполняются в ней, а не на компьютере.',
         noOpenRouterKey: (why: string) => `OpenRouter не выдал ключ: ${why}`
@@ -114,6 +114,7 @@ const ru = {
     bot: {
         cut: '…(ответ обрезан — попросите бота продолжить)',
         empty: 'Модель вернула пустой ответ. Попробуйте ещё раз или выберите другую модель в настройках.',
+        notStarted: 'Расчёт не запущен: бот написал о запуске, но запрос на него не отправил. Попросите его ещё раз.',
         outOfSteps: (name: string, steps: number) => `${name} исчерпал лимит шагов с инструментами (${steps}) и не закончил. Напишите «продолжай» — он продолжит с того места.`,
         failed: (name: string, why: string) => `${name} не смог ответить: ${why}`,
         noDesign: 'Модель не вернула описание бота — попробуйте ещё раз',
@@ -216,7 +217,7 @@ const en: Messages = {
         taskNeedsKey: 'An API key is needed in Settings — the task runs on it',
         scheduleNeedsKey: 'An API key is needed in Settings — the schedule runs on it',
         replyFailed: 'The server could not answer',
-        replyTimeout: 'The server has not answered in 22 minutes — the bot seems to be stuck. Try again.',
+        replyTimeout: 'The server has not answered in 30 minutes — the bot seems to be stuck. Try again.',
         notStarted: 'The server did not confirm the start. Send it again.',
         noSandbox: 'A cloud sandbox is needed: add an E2B or Daytona key in Settings. Commands run there, not on your computer.',
         noOpenRouterKey: why => `OpenRouter did not give a key: ${why}`
@@ -242,6 +243,7 @@ const en: Messages = {
     bot: {
         cut: '…(the reply was cut — ask the bot to continue)',
         empty: 'The model returned an empty reply. Try again or choose another model in Settings.',
+        notStarted: 'Nothing was started: the bot wrote about a run but never sent the request. Ask it again.',
         outOfSteps: (name, steps) => `${name} used up its tool steps (${steps}) and did not finish. Write “continue” and it will go on from there.`,
         failed: (name, why) => `${name} could not answer: ${why}`,
         noDesign: 'The model did not return a bot description — try again',
@@ -343,7 +345,7 @@ const kk: Messages = {
         taskNeedsKey: 'Параметрлерде API кілті керек — тапсырма сол кілтпен орындалады',
         scheduleNeedsKey: 'Параметрлерде API кілті керек — кесте сол кілтпен жұмыс істейді',
         replyFailed: 'Сервер жауап бере алмады',
-        replyTimeout: 'Сервер 22 минут ішінде жауап бермеді — бот тұрып қалған сияқты. Қайталап көріңіз.',
+        replyTimeout: 'Сервер 30 минут ішінде жауап бермеді — бот тұрып қалған сияқты. Қайталап көріңіз.',
         notStarted: 'Сервер іске қосылғанын растамады. Қайта жіберіңіз.',
         noSandbox: 'Бұлттық құмсалғыш керек: параметрлерде E2B немесе Daytona кілтін қосыңыз. Командалар компьютерде емес, сонда орындалады.',
         noOpenRouterKey: why => `OpenRouter кілт бермеді: ${why}`
@@ -369,6 +371,7 @@ const kk: Messages = {
     bot: {
         cut: '…(жауап қысқартылды — боттан жалғастыруын сұраңыз)',
         empty: 'Модель бос жауап қайтарды. Қайталап көріңіз немесе параметрлерде басқа модельді таңдаңыз.',
+        notStarted: 'Есептеу іске қосылған жоқ: бот іске қосу туралы жазды, бірақ сұрауын жібермеді. Одан қайта сұраңыз.',
         outOfSteps: (name, steps) => `${name} құралдармен жұмыс қадамдарының шегіне жетті (${steps}), бірақ аяқтамады. «Жалғастыр» деп жазыңыз — ол сол жерден жалғастырады.`,
         failed: (name, why) => `${name} жауап бере алмады: ${why}`,
         noDesign: 'Модель бот сипаттамасын қайтармады — қайталап көріңіз',

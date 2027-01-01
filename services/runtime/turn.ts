@@ -1,6 +1,6 @@
 import { AskedRun, KAGGLE_RUN, askedRun } from '../kaggleCore';
 import {
-    CodeCheck, NO_ANSWER, unreadable, KAGGLE_PEEK, KAGGLE_RULE, KAGGLE_TRY, Trial, isUnfinished, notAsked, trialFaults, trialIn, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
+    CodeCheck, unreadable, promisesRun, callNow, KAGGLE_PEEK, KAGGLE_RULE, KAGGLE_TRY, Trial, isUnfinished, notAsked, trialFaults, trialIn, MAX_PEEKS, MAX_SENT_BACK, addressesIn, codeFaults, readReview, reviewPrompt, sentBack
 } from '../kaggleCheck';
 import { alwaysAsked } from '../toolPermissions';
 import { AISettings, BoardMember, TerminalEntry, TokenUsage } from '../../types';
@@ -69,6 +69,8 @@ const MAX_REVIEWERS = 4;
 const REVIEW_SILENCE_MS = 35_000;
 /** Code is not sent back later than this into a reply, so that the person still has time to answer. */
 const REWRITE_UNTIL_MS = 480_000;
+/** A bot that promised a run is not reminded later than this: it still has to write, be checked and be allowed. */
+const REMIND_UNTIL_MS = 900_000;
 /** A whole script is long, and free models write slowly. */
 const CODE_WRITING_MS = 330_000;
 
@@ -445,15 +447,14 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const asked = [...memory.window.filter(m => !m.isAgentReply && m.authorId !== agent.id).map(m => m.content), ...(set ? [set] : [])];
     const mayRun = offered.some(tool => tool.name === KAGGLE_RUN);
     const dataAt = [...new Set([...asked].reverse().flatMap(addressesIn))].slice(0, MAX_PEEKS);
-    /** Data whose site was silent when the turn began. */
-    const silentSites: string[] = [];
+    /** Data the service could not open when the turn began. */
+    const unopened: string[] = [];
     const samples = mayRun && peekAt && dataAt.length ? (await apart('data', () => Promise.all(
         dataAt.map(async url => {
             const seen = await store.mcp.call(peekAt!, KAGGLE_PEEK, { url })
                 .catch(error => {
-                    const reason = error instanceof Error ? error.message : String(error);
-                    if (reason.includes(NO_ANSWER)) silentSites.push(url);
-                    return unreadable(reason);
+                    unopened.push(url);
+                    return unreadable(error instanceof Error ? error.message : String(error));
                 });
             return untrusted(`beginning and end of ${url}`, clip(seen, MAX_TOOL_RESULT_LENGTH));
         })
@@ -540,6 +541,9 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
     const began = Date.now();
     let timesSentBack = 0;
     let rewriting = false;
+    let reminded = false;
+    /** A run was put to the person, or given up as unfit: the bot owes no call. */
+    let runSettled = false;
     /** The model that last answered: after a switch, not the one the bot is set to, which may be silent still. */
     let writer = model;
     /** Another person's bot, or a wish to be asked about every tool, means no trial: it would run unasked. */
@@ -621,7 +625,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         // A trial that got to the files knows better than a search for their names.
         const cut = trial?.state !== 'passed' && isUnfinished(run.code, task);
         // A trial looks again, minutes after the first look.
-        const down = (trial?.down ?? silentSites).filter(url => run.code.includes(url));
+        const down = (trial?.down ?? unopened).filter(url => run.code.includes(url));
         const noVerdict = trial?.state === 'unavailable' && !down.some(url => trial.error?.includes(url)) ? trial.error : '';
         const reasons = [noVerdict, why].filter(Boolean).join('; ');
         return {
@@ -694,9 +698,19 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
         if (completion.toolCalls.length === 0 || !offer) {
             // Out of tool rounds, a model may still print a call: not a reply to show.
             const { calls, rest } = textToolCalls(completion.content, ANY_TOOL);
+            const owesRun = mayRun && Boolean(approveTool) && !runSettled && !calls.length && (timesSentBack > 0 || promisesRun(completion.content));
+            if (owesRun && offer && !reminded && round < MAX_TOOL_ROUNDS - 1 && Date.now() - began < REMIND_UNTIL_MS
+                && !(settings.budget && settings.budget.left() < TRIAL_NEEDS)) {
+                reminded = true;
+                rewriting = true;
+                messages.push({ role: 'assistant', content: completion.content || '…' }, { role: 'user', content: callNow });
+                continue;
+            }
             const reply = calls.length
                 ? `${rest ? `${rest}\n\n` : ''}⚠️ ${say(settings.language).bot.outOfSteps(agent.name, MAX_TOOL_ROUNDS)}`
-                : completion.content;
+                : owesRun && promisesRun(completion.content)
+                    ? `${completion.content}\n\n⚠️ ${say(settings.language).bot.notStarted}`
+                    : completion.content;
             return { reply: replyOrNotice(reply, settings.language), modelName: completion.model, toolsUsed, terminal, usage };
         }
 
@@ -750,6 +764,7 @@ export const runBotTurn = async (options: TurnOptions): Promise<TurnResult> => {
                                 rewriting = true;
                                 return { role: 'tool', tool_call_id: call.id, content: sentBack(check.problems) };
                             }
+                            runSettled = true;
                             if (check.unfit) return { role: 'tool', tool_call_id: call.id, content: notAsked(check.problems) };
                         }
                     }
